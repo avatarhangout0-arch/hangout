@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { filterRooms, getRoom, ROOMS, sortRoomsByBuzz, totalListeners, type CommunityFilter } from '../domain/rooms';
+import { rankRooms } from '../domain/discovery';
+import { filterBlocked } from '../domain/moderation';
+import { filterRooms, getRoom, ROOMS, totalListeners, type CommunityFilter } from '../domain/rooms';
 import { useApp } from '../state/store';
 import { colors, radius, space, typography } from '../theme/tokens';
 import { Badge, BodyText, Card, GradientOrb, Pill, Screen, SectionLabel } from '../ui/primitives';
@@ -25,7 +27,19 @@ export function LobbyScreen() {
   const [filter, setFilter] = useState<CommunityFilter>('all');
   const [query, setQuery] = useState('');
 
-  const rooms = useMemo(() => sortRoomsByBuzz(filterRooms(ROOMS, filter, query)), [filter, query]);
+  const rooms = useMemo(() => {
+    const visible = filterBlocked(
+      filterRooms(ROOMS, filter, query),
+      { ids: state.blocked },
+      (room) => room.host.id,
+    );
+
+    return rankRooms(visible, {
+      languages: ['English'],
+      hour: new Date().getHours(),
+      community: filter === 'all' ? undefined : filter,
+    }).map((entry) => entry.room);
+  }, [filter, query, state.blocked]);
   const liveNow = totalListeners(ROOMS);
   const profile = state.profile;
 

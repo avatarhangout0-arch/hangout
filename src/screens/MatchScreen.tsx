@@ -62,7 +62,7 @@ export function MatchScreen() {
 
   const endCall = () => {
     const minutes = Math.max(1, Math.round(seconds / 60));
-    accrueTrust(partner.id, minutes);
+    accrueTrust(partner.id, minutes, Date.now());
     setNotice(`Call ended · ${minutes} voice min with ${partner.name} added to trust.`);
     goBackToLobby();
   };

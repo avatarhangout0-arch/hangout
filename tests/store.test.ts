@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { reducer, type AppState } from '../src/state/store';
 import { createEconomy } from '../src/domain/economy';
+import { seededSessions } from '../src/domain/guardrails';
 import { DEFAULT_SAFETY } from '../src/domain/safety';
-import { accrueMinutes, createTrustLedger, unlockStatus } from '../src/domain/trust';
+import { accrueMinutes, createTrustLedger, TRUST_PEERS, unlockStatus } from '../src/domain/trust';
 
 const start: AppState = {
   route: 'onboarding',
@@ -13,6 +14,10 @@ const start: AppState = {
   trust: createTrustLedger(),
   safety: DEFAULT_SAFETY,
   economy: createEconomy(),
+  sessions: seededSessions(TRUST_PEERS, Date.UTC(2026, 0, 1)),
+  blocked: [],
+  reports: [],
+  ageVerified: true,
   notice: null,
 };
 
@@ -100,6 +105,70 @@ describe('onboarding reducer', () => {
 
     state = reducer(state, { type: 'route/match' });
     expect(state.route).toBe('match');
+  });
+
+  it('confirms the age gate', () => {
+    const state = reducer({ ...start, ageVerified: false }, { type: 'age/confirm', at: 5 });
+    expect(state.ageVerified).toBe(true);
+  });
+
+  it('hydrates persisted progress onto a stale route', () => {
+    const persisted = {
+      version: 1,
+      profile: start.profile,
+      trust: start.trust,
+      safety: start.safety,
+      economy: { ...start.economy, coins: 777 },
+      blocked: ['guest-sam'],
+      sessions: start.sessions,
+      ageVerified: false,
+    };
+    const state = reducer(start, { type: 'hydrate', persisted });
+    expect(state.economy.coins).toBe(777);
+    expect(state.blocked).toEqual(['guest-sam']);
+    expect(state.route).toBe('onboarding');
+  });
+
+  it('caps trust accrual at the daily limit', () => {
+    const now = Date.UTC(2026, 0, 2, 12);
+    let state: AppState = { ...start, sessions: [], trust: { minutes: {}, requests: {} } };
+    state = reducer(state, { type: 'trust/accrue', peerId: 'guest-ada', minutes: 40, at: now });
+    state = reducer(state, { type: 'trust/accrue', peerId: 'guest-ada', minutes: 40, at: now });
+    expect(state.trust.minutes['guest-ada']).toBe(60);
+    expect(state.sessions).toHaveLength(2);
+  });
+
+  it('blocks and reports peers through the store', () => {
+    let state = reducer(start, { type: 'block/add', userId: 'guest-ada' });
+    expect(state.blocked).toContain('guest-ada');
+    expect(state.notice).toMatch(/Blocked/i);
+
+    state = reducer(state, { type: 'block/remove', userId: 'guest-ada' });
+    expect(state.blocked).not.toContain('guest-ada');
+
+    state = reducer(state, {
+      type: 'report/create',
+      targetId: 'guest-sam',
+      reason: 'harassment',
+      detail: 'kept shouting over me',
+      at: 1000,
+    });
+    expect(state.reports).toHaveLength(1);
+    expect(state.reports[0].status).toBe('open');
+    expect(state.notice).toMatch(/review/i);
+  });
+
+  it('refuses an unlock request from a single session', () => {
+    const state = reducer(
+      {
+        ...start,
+        trust: accrueMinutes(createTrustLedger(), 'guest-ada', 5),
+        sessions: [{ id: 'one', peerId: 'guest-ada', minutes: 19, at: 1_700_000_000_000 }],
+      },
+      { type: 'trust/request', peerId: 'guest-ada' },
+    );
+    expect(state.notice).toMatch(/two separate calls/i);
+    expect(unlockStatus(state.trust, 'guest-ada')).toBe('locked');
   });
 
   it('toggles safety settings', () => {

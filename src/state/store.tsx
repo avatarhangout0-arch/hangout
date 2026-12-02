@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useMemo, useReducer } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { createProfile, DEFAULT_AVATAR_ID, DEFAULT_THEME_ID } from '../domain/avatar';
 import {
@@ -9,6 +9,15 @@ import {
   sendGift,
   type EconomyState,
 } from '../domain/economy';
+import { accrueWithGuardrail, recordSession, seededSessions, unlockGuard, type VoiceSession } from '../domain/guardrails';
+import {
+  addReport,
+  blockUser as addBlock,
+  createReport as createReportRecord,
+  unblockUser as removeBlock,
+  type Report,
+  type ReportReason,
+} from '../domain/moderation';
 import { DEFAULT_SAFETY, toggleSafety, type SafetySettings } from '../domain/safety';
 import {
   acceptUnlockRequest,
@@ -16,10 +25,18 @@ import {
   createTrustLedger,
   peerAccepts,
   requestUnlock,
+  TRUST_PEERS,
   unlockStatus,
   type TrustLedger,
 } from '../domain/trust';
 import type { Profile } from '../domain/types';
+import {
+  load as loadPersisted,
+  save as savePersisted,
+  toPersisted,
+  type KeyValueStore,
+  type PersistedState,
+} from './persistence';
 
 export type Route = 'onboarding' | 'lobby' | 'room' | 'you' | 'match';
 
@@ -37,9 +54,15 @@ export interface AppState {
   trust: TrustLedger;
   safety: SafetySettings;
   economy: EconomyState;
+  sessions: VoiceSession[];
+  blocked: string[];
+  reports: Report[];
+  ageVerified: boolean;
   /** Short message shown once above the current screen's content. */
   notice: string | null;
 }
+
+const seededHistory = seededSessions(TRUST_PEERS);
 
 const initialState: AppState = {
   route: 'onboarding',
@@ -49,10 +72,16 @@ const initialState: AppState = {
   trust: createTrustLedger(),
   safety: DEFAULT_SAFETY,
   economy: createEconomy(),
+  sessions: seededHistory,
+  blocked: [],
+  reports: [],
+  ageVerified: false,
   notice: null,
 };
 
 export type Action =
+  | { type: 'hydrate'; persisted: PersistedState }
+  | { type: 'age/confirm'; at: number }
   | { type: 'draft/name'; name: string }
   | { type: 'draft/avatar'; avatarId: string }
   | { type: 'draft/theme'; themeId: string }
@@ -61,7 +90,7 @@ export type Action =
   | { type: 'route/room'; roomId: string }
   | { type: 'route/you' }
   | { type: 'route/match' }
-  | { type: 'trust/accrue'; peerId: string; minutes: number }
+  | { type: 'trust/accrue'; peerId: string; minutes: number; at: number }
   | { type: 'trust/request'; peerId: string }
   | { type: 'trust/accept'; peerId: string }
   | { type: 'trust/peer-accept'; peerId: string }
@@ -70,11 +99,32 @@ export type Action =
   | { type: 'gift/send'; giftId: string }
   | { type: 'cosmetic/buy'; cosmeticId: string }
   | { type: 'pass/buy'; now: number }
+  | { type: 'block/add'; userId: string }
+  | { type: 'block/remove'; userId: string }
+  | { type: 'report/create'; targetId: string; reason: ReportReason; detail: string; at: number }
   | { type: 'notice/set'; message: string }
   | { type: 'notice/clear' };
 
 export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
+    case 'hydrate': {
+      const persisted = action.persisted;
+      const ready = Boolean(persisted.profile) && persisted.ageVerified;
+      return {
+        ...state,
+        profile: persisted.profile,
+        trust: persisted.trust,
+        safety: persisted.safety,
+        economy: persisted.economy,
+        blocked: persisted.blocked,
+        sessions: persisted.sessions,
+        ageVerified: persisted.ageVerified,
+        route: ready ? 'lobby' : 'onboarding',
+        notice: null,
+      };
+    }
+    case 'age/confirm':
+      return { ...state, ageVerified: true };
     case 'draft/name':
       return { ...state, draft: { ...state.draft, displayName: action.name } };
     case 'draft/avatar':
@@ -106,12 +156,23 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, route: 'you', activeRoomId: null };
     case 'route/match':
       return { ...state, route: 'match', activeRoomId: null };
-    case 'trust/accrue':
+    case 'trust/accrue': {
+      const decision = accrueWithGuardrail(state.sessions, action.peerId, action.minutes, action.at);
+      if (!decision.allowed) return state;
       return {
         ...state,
-        trust: accrueMinutes(state.trust, action.peerId, action.minutes),
+        trust: accrueMinutes(state.trust, action.peerId, decision.granted),
+        sessions: recordSession(state.sessions, {
+          peerId: action.peerId,
+          minutes: decision.granted,
+          at: action.at,
+        }),
       };
+    }
     case 'trust/request': {
+      const guard = unlockGuard(state.sessions, action.peerId);
+      if (!guard.ok) return { ...state, notice: guard.message };
+
       const attempt = requestUnlock(state.trust, action.peerId);
       return { ...state, trust: attempt.ledger, notice: attempt.message };
     }
@@ -145,6 +206,28 @@ export function reducer(state: AppState, action: Action): AppState {
       const result = buyPriorityPass(state.economy, action.now);
       return { ...state, economy: result.economy, notice: result.message };
     }
+    case 'block/add': {
+      const blocked = addBlock({ ids: state.blocked }, action.userId).ids;
+      return { ...state, blocked, notice: 'Blocked. You will not see them in rooms again.' };
+    }
+    case 'block/remove': {
+      const blocked = removeBlock({ ids: state.blocked }, action.userId).ids;
+      return { ...state, blocked, notice: 'Unblocked.' };
+    }
+    case 'report/create': {
+      const result = createReportRecord({
+        id: `report-${action.at}`,
+        reporterId: state.profile?.id ?? 'me',
+        targetId: action.targetId,
+        reason: action.reason,
+        detail: action.detail,
+        createdAt: action.at,
+      });
+      if (!result.ok || !result.report) {
+        return { ...state, notice: result.message };
+      }
+      return { ...state, reports: addReport(state.reports, result.report), notice: result.message };
+    }
     case 'notice/set':
       return { ...state, notice: action.message };
     case 'notice/clear':
@@ -156,15 +239,17 @@ export function reducer(state: AppState, action: Action): AppState {
 
 interface AppContextValue {
   state: AppState;
+  hydrated: boolean;
   setName: (name: string) => void;
   setAvatar: (avatarId: string) => void;
   setTheme: (themeId: string) => void;
   completeVoiceCheck: (voiceProfile: Profile['voiceProfile']) => void;
+  confirmAge: () => void;
   openRoom: (roomId: string) => void;
   openYou: () => void;
   openMatch: () => void;
   goBackToLobby: () => void;
-  accrueTrust: (peerId: string, minutes: number) => void;
+  accrueTrust: (peerId: string, minutes: number, at: number) => void;
   requestTrust: (peerId: string) => void;
   acceptTrust: (peerId: string) => void;
   simulatePeerAccept: (peerId: string) => void;
@@ -173,14 +258,54 @@ interface AppContextValue {
   purchaseGift: (giftId: string) => void;
   purchaseCosmetic: (cosmeticId: string) => void;
   purchasePriorityPass: () => void;
+  blockPeer: (userId: string) => void;
+  unblockPeer: (userId: string) => void;
+  reportPeer: (targetId: string, reason: ReportReason, detail: string) => void;
   setNotice: (message: string) => void;
   clearNotice: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-export function AppProvider({ children }: { children: React.ReactNode }) {
+export function AppProvider({
+  children,
+  storage,
+}: {
+  children: React.ReactNode;
+  storage?: KeyValueStore;
+}) {
   const [state, dispatch] = useReducer(reducer, initialState);
+  const [hydrated, setHydrated] = useState(!storage);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!storage) return;
+    let cancelled = false;
+
+    void (async () => {
+      const persisted = await loadPersisted(storage);
+      if (cancelled) return;
+      if (persisted) dispatch({ type: 'hydrate', persisted });
+      setHydrated(true);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [storage]);
+
+  useEffect(() => {
+    if (!storage || !hydrated) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+
+    saveTimer.current = setTimeout(() => {
+      void savePersisted(storage, toPersisted(state));
+    }, 400);
+
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
+  }, [state, storage, hydrated]);
 
   const setName = useCallback((name: string) => dispatch({ type: 'draft/name', name }), []);
   const setAvatar = useCallback((avatarId: string) => dispatch({ type: 'draft/avatar', avatarId }), []);
@@ -190,12 +315,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: 'profile/verify', voiceProfile, at: Date.now() }),
     [],
   );
+  const confirmAge = useCallback(() => dispatch({ type: 'age/confirm', at: Date.now() }), []);
   const openRoom = useCallback((roomId: string) => dispatch({ type: 'route/room', roomId }), []);
   const openYou = useCallback(() => dispatch({ type: 'route/you' }), []);
   const openMatch = useCallback(() => dispatch({ type: 'route/match' }), []);
   const goBackToLobby = useCallback(() => dispatch({ type: 'route/lobby' }), []);
   const accrueTrust = useCallback(
-    (peerId: string, minutes: number) => dispatch({ type: 'trust/accrue', peerId, minutes }),
+    (peerId: string, minutes: number, at: number) => dispatch({ type: 'trust/accrue', peerId, minutes, at }),
     [],
   );
   const requestTrust = useCallback((peerId: string) => dispatch({ type: 'trust/request', peerId }), []);
@@ -214,8 +340,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (cosmeticId: string) => dispatch({ type: 'cosmetic/buy', cosmeticId }),
     [],
   );
-  const purchasePriorityPass = useCallback(
-    () => dispatch({ type: 'pass/buy', now: Date.now() }),
+  const purchasePriorityPass = useCallback(() => dispatch({ type: 'pass/buy', now: Date.now() }), []);
+  const blockPeer = useCallback((userId: string) => dispatch({ type: 'block/add', userId }), []);
+  const unblockPeer = useCallback((userId: string) => dispatch({ type: 'block/remove', userId }), []);
+  const reportPeer = useCallback(
+    (targetId: string, reason: ReportReason, detail: string) =>
+      dispatch({ type: 'report/create', targetId, reason, detail, at: Date.now() }),
     [],
   );
   const setNotice = useCallback((message: string) => dispatch({ type: 'notice/set', message }), []);
@@ -224,10 +354,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo(
     () => ({
       state,
+      hydrated,
       setName,
       setAvatar,
       setTheme,
       completeVoiceCheck,
+      confirmAge,
       openRoom,
       openYou,
       openMatch,
@@ -241,15 +373,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       purchaseGift,
       purchaseCosmetic,
       purchasePriorityPass,
+      blockPeer,
+      unblockPeer,
+      reportPeer,
       setNotice,
       clearNotice,
     }),
     [
       state,
+      hydrated,
       setName,
       setAvatar,
       setTheme,
       completeVoiceCheck,
+      confirmAge,
       openRoom,
       openYou,
       openMatch,
@@ -263,6 +400,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       purchaseGift,
       purchaseCosmetic,
       purchasePriorityPass,
+      blockPeer,
+      unblockPeer,
+      reportPeer,
       setNotice,
       clearNotice,
     ],

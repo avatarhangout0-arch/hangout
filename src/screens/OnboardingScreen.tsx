@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 
+import { GUIDELINES, MIN_AGE, parseBirthYear } from '../domain/age';
 import { AVATARS, DISPLAY_NAME_MAX, getAvatar, THEMES, validateDisplayName } from '../domain/avatar';
 import type { VoiceProfile } from '../domain/types';
 import {
@@ -35,7 +36,7 @@ import {
   SectionLabel,
 } from '../ui/primitives';
 
-type Step = 'welcome' | 'avatar' | 'voice';
+type Step = 'welcome' | 'age' | 'avatar' | 'voice';
 
 const VOICE_PROMPT = "Hey, I'm here for the hangout.";
 
@@ -46,7 +47,7 @@ const REGISTER_LABEL: Record<VoiceProfile, string> = {
 };
 
 export function OnboardingScreen() {
-  const { state, setName, setAvatar, setTheme, completeVoiceCheck } = useApp();
+  const { state, setName, setAvatar, setTheme, completeVoiceCheck, confirmAge } = useApp();
   const [step, setStep] = useState<Step>('welcome');
   const { draft } = state;
   const nameCheck = validateDisplayName(draft.displayName);
@@ -65,7 +66,17 @@ export function OnboardingScreen() {
             {step !== 'welcome' ? <Badge label="no selfies" tone="live" /> : null}
           </View>
 
-          {step === 'welcome' ? <WelcomeStep onStart={() => setStep('avatar')} /> : null}
+          {step === 'welcome' ? <WelcomeStep onStart={() => setStep('age')} /> : null}
+
+          {step === 'age' ? (
+            <AgeStep
+              onBack={() => setStep('welcome')}
+              onConfirm={() => {
+                confirmAge();
+                setStep('avatar');
+              }}
+            />
+          ) : null}
 
           {step === 'avatar' ? (
             <View style={styles.stack}>
@@ -206,6 +217,71 @@ function WelcomeStep({ onStart }: { onStart: () => void }) {
       <BodyText style={styles.fineprint}>
         Free to talk. Free to listen. Tips are optional and always will be.
       </BodyText>
+    </View>
+  );
+}
+
+function AgeStep({ onBack, onConfirm }: { onBack: () => void; onConfirm: () => void }) {
+  const [year, setYear] = useState('');
+  const [accepted, setAccepted] = useState(false);
+  const now = useRef(Date.now()).current;
+  const check = year.length > 0 ? parseBirthYear(year, now) : null;
+  const canContinue = Boolean(check?.ok) && accepted;
+
+  return (
+    <View style={styles.stack}>
+      <View>
+        <SectionLabel>Before anything else</SectionLabel>
+        <Text style={styles.title}>{MIN_AGE}+ only</Text>
+        <BodyText style={styles.lede}>
+          Hangout is an adult voice space. We only need a birth year — no ID, no photo, no date of
+          birth kept on file.
+        </BodyText>
+      </View>
+
+      <Card style={styles.ageCard}>
+        <SectionLabel>Birth year</SectionLabel>
+        <TextInput
+          value={year}
+          onChangeText={setYear}
+          placeholder="1998"
+          placeholderTextColor={colors.textFaint}
+          keyboardType="number-pad"
+          maxLength={4}
+          style={styles.input}
+          accessibilityLabel="Birth year"
+        />
+        <Text style={year.length > 0 && !check?.ok ? styles.error : styles.hint}>
+          {year.length > 0 ? (check?.ok ? check.message : check?.message) : 'Four digits, that is all.'}
+        </Text>
+      </Card>
+
+      <Card style={styles.ageCard}>
+        <SectionLabel>The rules, in short</SectionLabel>
+        {GUIDELINES.map((line) => (
+          <Text key={line} style={styles.guideline}>
+            · {line}
+          </Text>
+        ))}
+
+        <Pressable
+          onPress={() => setAccepted((value) => !value)}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: accepted }}
+          accessibilityLabel="I am 18 or older and agree to the community rules"
+          style={styles.acceptRow}
+        >
+          <View style={[styles.checkbox, accepted && styles.checkboxOn]}>
+            {accepted ? <Text style={styles.checkboxMark}>✓</Text> : null}
+          </View>
+          <Text style={styles.acceptLabel}>
+            I am {MIN_AGE} or older and I agree to these rules.
+          </Text>
+        </Pressable>
+      </Card>
+
+      <PrimaryButton label="Continue" onPress={onConfirm} disabled={!canContinue} />
+      <GhostButton label="Back" onPress={onBack} />
     </View>
   );
 }
@@ -580,6 +656,21 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: 'transparent',
   },
+  ageCard: { gap: space.sm, backgroundColor: colors.bgElevated },
+  guideline: { ...typography.small, color: colors.textMuted },
+  acceptRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.md },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  checkboxMark: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  acceptLabel: { ...typography.small, color: colors.text, flex: 1 },
   voiceCard: {
     gap: space.lg,
     alignItems: 'stretch',

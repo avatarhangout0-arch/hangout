@@ -1,7 +1,10 @@
+import * as Clipboard from 'expo-clipboard';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { GIFTS } from '../domain/economy';
+import { buildInviteLink, inviteMessage } from '../domain/invite';
+import { REPORT_REASONS, type ReportReason } from '../domain/moderation';
 import { getRoom } from '../domain/rooms';
 import {
   admitNext,
@@ -30,7 +33,8 @@ interface FloatingReaction {
 }
 
 export function RoomScreen() {
-  const { state, goBackToLobby, accrueTrust, purchaseGift, clearNotice } = useApp();
+  const { state, goBackToLobby, accrueTrust, purchaseGift, clearNotice, blockPeer, reportPeer } =
+    useApp();
   const room = state.activeRoomId ? getRoom(state.activeRoomId) : undefined;
   const profile = state.profile;
 
@@ -51,6 +55,9 @@ export function RoomScreen() {
   const [engineStatus, setEngineStatus] = useState<string>('idle');
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
   const [gamesOpen, setGamesOpen] = useState(false);
+  const [safetyOpen, setSafetyOpen] = useState(false);
+  const [reportReason, setReportReason] = useState<ReportReason>('harassment');
+  const [reportDetail, setReportDetail] = useState('');
 
   const engineRef = useRef<VoiceEngine | null>(null);
   const admitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -104,7 +111,7 @@ export function RoomScreen() {
     if (!stage || !onStage) return;
     const timer = setInterval(() => {
       for (const seat of stage.seats) {
-        if (seat && seat.id !== self.id) accrueTrust(seat.id, 1);
+        if (seat && seat.id !== self.id) accrueTrust(seat.id, 1, Date.now());
       }
     }, 30_000);
     return () => clearInterval(timer);
@@ -197,9 +204,29 @@ export function RoomScreen() {
             <Pressable onPress={goBackToLobby} accessibilityRole="button" accessibilityLabel="Back to lounge">
               <Text style={styles.backLink}>← Lounge</Text>
             </Pressable>
-            <View style={styles.liveChip}>
-              <View style={styles.liveDot} />
-              <Text style={styles.liveText}>LIVE · {listeners}</Text>
+            <View style={styles.topActions}>
+              <Pressable
+                onPress={async () => {
+                  const link = buildInviteLink(room.id, room.host.name.toLowerCase());
+                  await Clipboard.setStringAsync(link);
+                  flash(inviteMessage(room.title, link));
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Copy invite link"
+              >
+                <Text style={styles.topAction}>Invite</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setSafetyOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Report or block the host"
+              >
+                <Text style={styles.topAction}>Report</Text>
+              </Pressable>
+              <View style={styles.liveChip}>
+                <View style={styles.liveDot} />
+                <Text style={styles.liveText}>LIVE · {listeners}</Text>
+              </View>
             </View>
           </View>
 
@@ -380,6 +407,76 @@ export function RoomScreen() {
       </ScrollView>
 
       <GameOverlay visible={gamesOpen} onClose={() => setGamesOpen(false)} />
+
+      <Modal visible={safetyOpen} transparent animationType="slide" onRequestClose={() => setSafetyOpen(false)}>
+        <View style={styles.sheetBackdrop}>
+          <View style={styles.sheet}>
+            <View style={styles.sheetHeader}>
+              <View>
+                <SectionLabel>Safety</SectionLabel>
+                <Text style={styles.sheetTitle}>Report {room.host.name}</Text>
+              </View>
+              <Pressable
+                onPress={() => setSafetyOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close report sheet"
+                style={styles.sheetClose}
+              >
+                <Text style={styles.sheetCloseLabel}>✕</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.reasonRow}>
+              {REPORT_REASONS.map((reason) => (
+                <Pressable
+                  key={reason.id}
+                  onPress={() => setReportReason(reason.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: reportReason === reason.id }}
+                  style={[styles.reasonChip, reportReason === reason.id && styles.reasonChipActive]}
+                >
+                  <Text style={styles.reasonLabel}>{reason.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <TextInput
+              value={reportDetail}
+              onChangeText={setReportDetail}
+              placeholder="What happened? (optional)"
+              placeholderTextColor={colors.textFaint}
+              multiline
+              maxLength={300}
+              style={[styles.input, styles.reportInput]}
+              accessibilityLabel="Report details"
+            />
+
+            <PrimaryButton
+              label="Submit report"
+              onPress={() => {
+                reportPeer(room.host.id, reportReason, reportDetail);
+                setReportDetail('');
+                setSafetyOpen(false);
+              }}
+            />
+            <Pressable
+              onPress={() => {
+                blockPeer(room.host.id);
+                setSafetyOpen(false);
+                goBackToLobby();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Block this host and leave"
+            >
+              <Text style={styles.blockLink}>Block {room.host.name} and leave</Text>
+            </Pressable>
+            <BodyText style={styles.sheetNote}>
+              Blocks are immediate and local. Reports go to the host review queue; urgent reasons
+              jump it.
+            </BodyText>
+          </View>
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -389,6 +486,54 @@ const styles = StyleSheet.create({
   page: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingTop: space.xl, gap: space.lg },
   missing: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm },
   topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  topActions: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  topAction: { ...typography.small, color: colors.textMuted },
+  sheetBackdrop: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
+  sheet: {
+    backgroundColor: colors.bgElevated,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    borderTopWidth: 1,
+    borderColor: colors.border,
+    padding: space.xl,
+    gap: space.md,
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
+  },
+  sheetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  sheetTitle: { ...typography.h2, color: colors.text, marginTop: 2 },
+  sheetClose: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.surfaceAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetCloseLabel: { color: colors.textMuted, fontSize: 15 },
+  sheetNote: { ...typography.small, color: colors.textFaint },
+  reasonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  reasonChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  reasonChipActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+  reasonLabel: { ...typography.small, color: colors.textMuted },
+  input: {
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: 12,
+    color: colors.text,
+  },
+  reportInput: { minHeight: 76, textAlignVertical: 'top' },
+  blockLink: { ...typography.small, color: colors.danger, textAlign: 'center' },
   backLink: { ...typography.small, color: colors.textMuted },
   liveChip: {
     flexDirection: 'row',
