@@ -11,7 +11,7 @@ Branch: `freebuff/3212286ae4764d82ef89f789` → `main` on `avatarhangout0-arch/h
 | 4 | `d2780f9` | Progressive trust unlock and safety | 26 | 102 |
 | 5 | `7a8aff6` | Economy, gifts, cosmetics, priority match | 20 | 122 |
 | 6 | `bf1b384` | Persistence, age gate, reports/blocks, ranked discovery | 71 | 193 |
-| 7 | *(this commit)* | Backend, realtime, LiveKit tokens, API client, CI | 44 | 237 |
+| 7 | `8ce450c` | Backend, realtime, LiveKit tokens, API client, CI | 44 | 237 |
 
 Each phase closed with the same gate, run before the commit:
 
