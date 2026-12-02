@@ -110,7 +110,5 @@ export function createProfile(input: {
     voiceProfile: input.voiceProfile,
     verifiedAt: input.verifiedAt,
     coins: 0,
-    voiceMinutes: {},
-    unlockedPeers: [],
   };
 }

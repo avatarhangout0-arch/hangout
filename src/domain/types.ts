@@ -28,10 +28,6 @@ export interface Profile {
   /** Epoch ms when the 5-second voice check passed. */
   verifiedAt: number;
   coins: number;
-  /** Voice minutes spent with each peer id, keyed by peer. */
-  voiceMinutes: Record<string, number>;
-  /** Peers who mutually agreed to unlock photos/handles. */
-  unlockedPeers: string[];
 }
 
 export interface RoomHost {

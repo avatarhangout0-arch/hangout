@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import { reducer, type AppState } from '../src/state/store';
+import { DEFAULT_SAFETY } from '../src/domain/safety';
+import { accrueMinutes, createTrustLedger, unlockStatus } from '../src/domain/trust';
 
 const start: AppState = {
   route: 'onboarding',
   draft: { displayName: '', avatarId: 'aurora', themeId: 'violet' },
   profile: null,
   activeRoomId: null,
+  trust: createTrustLedger(),
+  safety: DEFAULT_SAFETY,
+  notice: null,
 };
 
 describe('onboarding reducer', () => {
@@ -48,8 +53,41 @@ describe('onboarding reducer', () => {
     expect(state.route).toBe('room');
     expect(state.activeRoomId).toBe('room-2000s-music-trivia');
 
-    state = reducer(state, { type: 'route/back' });
+    state = reducer(state, { type: 'route/lobby' });
     expect(state.route).toBe('lobby');
+    expect(state.activeRoomId).toBeNull();
+  });
+
+  it('accrues trust minutes and walks the unlock flow', () => {
+    let state = { ...start, trust: accrueMinutes(start.trust, 'guest-ada', 1) };
+    expect(unlockStatus(state.trust, 'guest-ada')).toBe('locked');
+
+    state = reducer(state, { type: 'trust/request', peerId: 'guest-ada' });
+    expect(unlockStatus(state.trust, 'guest-ada')).toBe('me-waiting');
+    expect(state.notice).toMatch(/Request sent/i);
+
+    state = reducer(state, { type: 'trust/peer-accept', peerId: 'guest-ada' });
+    expect(unlockStatus(state.trust, 'guest-ada')).toBe('unlocked');
+
+    state = reducer(state, { type: 'notice/clear' });
+    expect(state.notice).toBeNull();
+  });
+
+  it('accepts an incoming trust request from the store', () => {
+    const state = reducer(start, { type: 'trust/accept', peerId: 'guest-ravi' });
+    expect(unlockStatus(state.trust, 'guest-ravi')).toBe('unlocked');
+    expect(state.notice).toMatch(/unlocked/i);
+  });
+
+  it('toggles safety settings', () => {
+    const state = reducer(start, { type: 'safety/toggle', key: 'hostReview' });
+    expect(state.safety.hostReview).toBe(false);
+    expect(state.safety.faceBlur).toBe(true);
+  });
+
+  it('opens the profile screen', () => {
+    const state = reducer(start, { type: 'route/you' });
+    expect(state.route).toBe('you');
     expect(state.activeRoomId).toBeNull();
   });
 

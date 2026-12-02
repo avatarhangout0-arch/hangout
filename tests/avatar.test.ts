@@ -75,7 +75,6 @@ describe('createProfile', () => {
     expect(profile.avatarId).toBe('comet');
     expect(profile.themeId).toBe('gold');
     expect(profile.coins).toBe(0);
-    expect(profile.unlockedPeers).toEqual([]);
   });
 
   it('coerces unknown avatar/theme ids to a real one', () => {

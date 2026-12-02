@@ -29,7 +29,7 @@ interface FloatingReaction {
 }
 
 export function RoomScreen() {
-  const { state, goBackToLobby } = useApp();
+  const { state, goBackToLobby, accrueTrust } = useApp();
   const room = state.activeRoomId ? getRoom(state.activeRoomId) : undefined;
   const profile = state.profile;
 
@@ -89,6 +89,18 @@ export function RoomScreen() {
   const onStage = stage ? isOnStage(stage, self.id) : false;
   const inQueue = stage ? stage.queue.includes(self.id) : false;
   const position = stage ? queuePosition(stage, self.id) : 0;
+
+  // Trust minutes accrue only from real time on a mic together — 30s of stage
+  // time counts as one shared minute with every other speaker.
+  useEffect(() => {
+    if (!stage || !onStage) return;
+    const timer = setInterval(() => {
+      for (const seat of stage.seats) {
+        if (seat && seat.id !== self.id) accrueTrust(seat.id, 1);
+      }
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [stage, onStage, self.id, accrueTrust]);
 
   // The host "admits" you a couple of seconds after you reach the front of the
   // queue, so the hand-raise flow is demoable end to end without a second
@@ -193,6 +205,12 @@ export function RoomScreen() {
             <Badge label={room.community} />
             <Badge label={engineStatus === 'connected' ? 'audio connected' : 'connecting…'} tone="gold" />
           </View>
+
+          <BodyText style={styles.trustNote}>
+            {onStage
+              ? 'Voice minutes with the other speakers count toward trust unlocks.'
+              : 'Listening does not count toward unlocks — only shared mic time does.'}
+          </BodyText>
 
           <Card style={styles.stage}>
             <View style={styles.stageHeader}>
@@ -467,5 +485,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
   },
   toastText: { ...typography.small, color: colors.text, textAlign: 'center' },
+  trustNote: { ...typography.small, color: colors.textFaint },
   foot: { ...typography.small, color: colors.textFaint, textAlign: 'center' },
 });

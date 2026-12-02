@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { filterRooms, getRoom, ROOMS, sortRoomsByBuzz, totalListeners, type CommunityFilter } from '../domain/rooms';
 import { useApp } from '../state/store';
@@ -21,7 +21,7 @@ const VIBE_COLOR: Record<string, string> = {
 };
 
 export function LobbyScreen() {
-  const { state, openRoom } = useApp();
+  const { state, openRoom, openYou } = useApp();
   const [filter, setFilter] = useState<CommunityFilter>('all');
   const [query, setQuery] = useState('');
 
@@ -34,15 +34,21 @@ export function LobbyScreen() {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.page}>
           <View style={styles.header}>
-            <GradientOrb avatarId={profile?.avatarId ?? 'aurora'} themeId={profile?.themeId ?? 'violet'} size={44} />
-            <View style={styles.headerCopy}>
+            <Pressable
+              onPress={openYou}
+              accessibilityRole="button"
+              accessibilityLabel="Open your profile, trust and safety"
+            >
+              <GradientOrb avatarId={profile?.avatarId ?? 'aurora'} themeId={profile?.themeId ?? 'violet'} size={44} />
+            </Pressable>
+            <Pressable style={styles.headerCopy} onPress={openYou} accessibilityRole="button">
               <Text style={styles.hello}>
                 {profile ? `Hey, ${profile.displayName}` : 'Hey there'}
               </Text>
               <Text style={styles.subhello}>
                 {profile ? 'Verified voice · no photo on file' : 'Voice verified'}
               </Text>
-            </View>
+            </Pressable>
             <View style={styles.coinChip}>
               <Text style={styles.coinIcon}>🪙</Text>
               <Text style={styles.coinValue}>{profile?.coins ?? 0}</Text>

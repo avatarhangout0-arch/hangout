@@ -5,6 +5,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { LobbyScreen } from './screens/LobbyScreen';
 import { OnboardingScreen } from './screens/OnboardingScreen';
 import { RoomScreen } from './screens/RoomScreen';
+import { YouScreen } from './screens/YouScreen';
 import { AppProvider, useApp } from './state/store';
 import { colors } from './theme/tokens';
 
@@ -17,6 +18,7 @@ function Router() {
       {state.route === 'onboarding' ? <OnboardingScreen /> : null}
       {state.route === 'lobby' ? <LobbyScreen /> : null}
       {state.route === 'room' ? <RoomScreen /> : null}
+      {state.route === 'you' ? <YouScreen /> : null}
     </View>
   );
 }
