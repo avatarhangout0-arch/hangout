@@ -68,7 +68,19 @@ tests/           122 vitest specs over the domain and the store
 LiveKit/Agora SDK would receive. Swapping in a real backend means implementing `connect`,
 `disconnect`, `setRole`, `setMicrophoneEnabled` and `on` — no screen changes.
 
-## Known limits of this build
+## Documentation
+
+All project docs live in [`docs/`](./docs/README.md) and are updated in the same commit as the code
+they describe.
+
+| Document | Contents |
+| --- | --- |
+| [docs/PHASES.md](./docs/PHASES.md) | Every phase: scope, files, tests, commit hash, verification gate |
+| [docs/TESTING.md](./docs/TESTING.md) | Test inventory (10 files, 122 specs), what each proves, and untested areas |
+| [docs/LIMITATIONS.md](./docs/LIMITATIONS.md) | Verified vs **not verified**, functional limits, launch blockers |
+| [docs/ROADMAP.md](./docs/ROADMAP.md) | Prioritised improvements (P0 ship blockers → P3 craft) |
+
+## Known limits (summary)
 
 - Audio is simulated: the voice check is fed a synthetic five-second capture, and rooms use the mock
   transport. No media server, tokens or API keys are wired.
@@ -76,3 +88,5 @@ LiveKit/Agora SDK would receive. Swapping in a real backend means implementing `
 - State is in memory and resets when the app restarts; there is no backend or persistence yet.
 - Hosts are seeded, not real people; the host-admit step is simulated after you reach the front of
   the queue so the flow is demoable on one device.
+- Nothing has been clicked through, screenshot-reviewed or run on a device. See
+  [docs/LIMITATIONS.md](./docs/LIMITATIONS.md) for exactly what that means.
