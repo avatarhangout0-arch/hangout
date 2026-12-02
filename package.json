@@ -10,7 +10,9 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "server": "tsx server/index.ts",
+    "ci": "npm run typecheck && npm test"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.17",

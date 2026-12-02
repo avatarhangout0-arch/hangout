@@ -10,6 +10,8 @@ Branch: `freebuff/3212286ae4764d82ef89f789` → `main` on `avatarhangout0-arch/h
 | 3 | `b45420e` | In-call micro-games | 19 | 76 |
 | 4 | `d2780f9` | Progressive trust unlock and safety | 26 | 102 |
 | 5 | `7a8aff6` | Economy, gifts, cosmetics, priority match | 20 | 122 |
+| 6 | `bf1b384` | Persistence, age gate, reports/blocks, ranked discovery | 71 | 193 |
+| 7 | *(this commit)* | Backend, realtime, LiveKit tokens, API client, CI | 44 | 237 |
 
 Each phase closed with the same gate, run before the commit:
 
@@ -129,13 +131,61 @@ Bug caught by tests: priority-pass stacking maths (extension runs from the exist
 
 ---
 
+
+---
+
+## Phase 6 — Persistence, age gate, reports, ranked discovery
+
+**Commit** `bf1b384`.
+
+- `src/state/persistence.ts`: injectable key/value store, versioned snapshot, defensive parsing,
+  debounced saves, hydration on boot; AsyncStorage adapter kept out of the reducer import graph so
+  Node tests do not need native modules.
+- 18+ age gate with birth-year parsing, guidelines and a persisted acceptance flag
+  (`src/domain/age.ts`, `AgeStep`).
+- Reporting/blocking domain (`src/domain/moderation.ts`): reasons, urgent-first queue, review
+  decisions, one appeal, block lists, auto-hide signal; in-room report sheet and copyable invite
+  links.
+- Anti-farming guard rails (`src/domain/guardrails.ts`): 60-min/day per peer cap, two-separate-calls
+  rule before an unlock request, gift burst limiter.
+- Ranked discovery (`src/domain/discovery.ts`) with explainable reasons, wired into the lobby.
+- Invite links (`src/domain/invite.ts`), scheme and https, parsed strictly.
+
+Tests added (71): persistence 10, guardrails 15, moderation 12, discovery 11, invite 10, age 8,
+store +5.
+
+---
+
+## Phase 7 — Backend, realtime, LiveKit tokens, client, CI
+
+- `server/app.ts`: HTTP + WebSocket server on `node:http` + `ws`. Anonymous sessions, ranked room
+  listing, room snapshots, stage actions (raise/lower hand, admit, mic, leave), reactions, gifts with
+  ledger, reports + moderator queue, trust accrual with the daily cap, block list, idempotent purchase
+  verification, LiveKit token endpoint. `MemoryStore` is the only storage touchpoint.
+- `server/auth.ts`: HS256 session tokens, bearer parsing, 12-hour TTL.
+- `server/livekit.ts`: scoped room tokens with explicit publish rights and 15-minute TTL.
+- `src/net/api.ts`: typed client (`HangoutApi`) and room WebSocket URL helper.
+- `src/voice/LiveKitVoiceEngine.ts` + `selectVoiceEngine`: real adapter behind the existing
+  `VoiceEngine` interface, tested against a fake room.
+- CI: typecheck → tests → production web export, artifact upload.
+- Scripts: `npm run server`, `npm run ci`; fixed the server ignoring `PORT`.
+
+Tests added (44): server 19, serverAuth 10, net 7, livekitEngine 8.
+
+Bug caught by tests: the WebSocket broadcast compared `readyState` to an instance constant that `ws`
+does not define, so no state was ever sent; fixed by comparing to `WebSocket.OPEN`. Also fixed
+`jsonwebtoken` rejecting a session sign that passed both `subject` and a payload `sub`.
+
 ## Verification summary
 
 | Check | Result | Notes |
 | --- | --- | --- |
 | `tsc --noEmit` | clean after every phase | strict mode, tests included |
-| `vitest run` | 122/122 passing | see [TESTING.md](./TESTING.md) |
+| `vitest run` | 237/237 passing | see [TESTING.md](./TESTING.md) |
 | Metro web bundle | HTTP 200 after every phase | 2.4 MB dev bundle; not a production build |
 | Dev server | HTTP 200 on port 3000 | Expo web preview shown in the Browser panel |
+| Server boots | `npm run server` then `GET /rooms` | HTTP 200 with ranked rooms |
+| Production web export | `npx expo export --platform web` | success, 694 KB JS |
+| CI workflow | `.github/workflows/ci.yml` | written; not yet executed on GitHub |
 | iOS / Android runtime | **not run** | no device, simulator or Expo Go session |
 | UI click-through | **not run** | see [LIMITATIONS.md](./LIMITATIONS.md) |

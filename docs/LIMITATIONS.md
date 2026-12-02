@@ -6,80 +6,92 @@ This file is the honest ledger. If something was not checked, it says so.
 
 | Check | Command / method | Result |
 | --- | --- | --- |
-| Type safety | `npx tsc --noEmit` (strict, tests included) | clean after each of the 5 phases |
-| Domain + store behaviour | `npx vitest run` | 122/122 passing, ~2s |
-| Web bundle compiles | `GET /index.bundle?platform=web&dev=true` against Metro | HTTP 200, ~2.4 MB dev bundle, after each phase |
-| Dev server serves | `GET http://127.0.0.1:3000` | HTTP 200; preview iframe opened in the Browser panel |
-| Git state | `git log`, `git status` | 5 feature commits on `main`, clean tree, pushed |
+| Type safety | `npx tsc --noEmit` (strict, tests included) | clean after every phase |
+| Domain + store + server behaviour | `npx vitest run` | **237/237 passing** |
+| Server boots | `npm run server`, `GET /rooms` on port 8787 | HTTP 200 with ranked room JSON |
+| Server auth | `POST /auth/session` then `GET /me` | 201 then 200 with wallet; unauthenticated → 401 |
+| Realtime rooms | real WebSocket clients in `tests/server.test.ts` | join, hand raise, moderator admit, disconnect cleanup broadcast to a second client |
+| LiveKit token minting | `tests/serverAuth.test.ts` | correct `sub`, room, publish rights, expiry; wrong secret rejected |
+| Web bundle (dev) | `GET /index.bundle?platform=web` | HTTP 200, ~2.5 MB dev bundle |
+| Web bundle (production) | `npx expo export --platform web` | success, 694 KB JS + `index.html` |
+| CI definition | `.github/workflows/ci.yml` | typecheck → tests → `expo export`; not yet run on GitHub (no push trigger executed here) |
+| Persistence | `tests/persistence.test.ts` | round-trip, corrupt data, version mismatch, failing storage |
 
 ## 2. What was NOT verified
 
-- **No UI click-through.** I never tapped through onboarding, raised a hand, played a game or sent a
-  gift in a live page. Buttons compile and their handlers are type-correct; that is not proof they
-  behave as intended at runtime.
-- **No visual review.** No screenshots or layout inspection at phone/tablet widths. Overflow,
-  contrast and spacing are unconfirmed.
-- **No iOS or Android run.** No simulator, emulator, Expo Go session or EAS build. `app.json`
-  permissions and icons are configured but unproven on a device.
-- **No native build or store submission.** Nothing has been built for the App Store or Play Store.
-- **No real audio.** No microphone was captured, no WebRTC connection was made, no latency or echo
-  behaviour was measured.
-- **No accessibility audit** (VoiceOver/TalkBack, dynamic type, reduce motion, contrast ratios).
-- **No performance measurement.** No cold start, frame rate, memory or bundle-size optimisation
-  beyond noting the 2.4 MB dev bundle.
-- **No E2E, no CI.** No pipeline runs the checks on push; they were run manually.
-- **No multi-device or multi-user testing.** Every flow is single-device with simulated peers.
+- **No UI click-through.** Nobody tapped through onboarding, raised a hand, played a game, sent a gift
+  or filed a report in a live page. Handlers compile and the domain behind them is tested; that is not
+  proof the screens behave.
+- **No visual review.** No screenshots, no phone/tablet width checks. Overflow, contrast and spacing
+  are unconfirmed.
+- **No iOS or Android run.** No simulator, emulator, Expo Go session or EAS build. Microphone
+  permissions and icons are configured but unproven on device.
+- **No connection to a real LiveKit server.** Tokens are minted and decoded correctly, and the adapter
+  is tested against a fake room object — but the LiveKit SDK is **not installed**, so the app still
+  runs the mock engine.
+- **No real payments or payouts.** Purchases are verified by a sandbox verifier; no Apple/Google
+  receipt is ever validated and no money moves.
+- **No accessibility or performance audit.** No VoiceOver/TalkBack, dynamic type, contrast, cold
+  start, frame rate or memory measurement.
+- **No multi-device or multi-user test.** Two WebSocket clients are simulated in tests; two real
+  phones have never talked.
+- **CI has not executed on GitHub.** The workflow file is written and the same commands pass locally,
+  but no Actions run has happened.
+- **No production deployment.** Nothing is hosted; the server has only run on loopback.
 
 ## 3. Known functional limits in this build
 
 ### Audio and identity
 
-- The 5-second voice check is fed by `simulateVoiceSamples`, a deterministic generator. The analysis
-  is real; the capture is not.
-- Rooms run `MockVoiceEngine`: it records what a real SDK would receive and emits events, but no audio
-  is transmitted.
-- The "host admits you" step fires 2.6 seconds after you reach the front of the queue. There is no
-  host client.
-- Hosts, guests and trust peers are seeded constants. There is no user directory or real presence.
-- Voice "minutes" in the room accrue at 30 seconds of stage time = 1 minute. That compression is a
-  demo choice, not a product rule.
+- The voice check is fed by `simulateVoiceSamples`; the analysis is real, the capture is not.
+- `selectVoiceEngine()` returns the mock engine by default. `LiveKitVoiceEngine` exists and is tested,
+  but `App.tsx` does not pass a connector, because `livekit-client` / `@livekit/react-native` is not
+  installed and no LiveKit project exists.
+- Rooms are seeded with fictional hosts. The host-admit step auto-fires 2.6 seconds after you reach the
+  front of the queue on the client; on the server, only the host id or a moderator can admit.
+- Voice minutes accrue at 30 seconds of stage time = 1 minute (client demo compression); the server
+  endpoint accepts explicit minutes.
 
 ### Data and security
 
-- All state lives in memory in `src/state/store.tsx`. Restarting the app resets coins, trust,
-  cosmetics and safety settings. No `AsyncStorage`, MMKV, or server.
-- No authentication, sessions, tokens or per-user data isolation. Anyone with the bundle is "the
-  user".
-- No rate limiting, device fingerprinting or gift-fraud checks.
-- Moderation is a local regex scorer, not a model. It will miss paraphrased abuse and can flag
-  innocuous text containing phone-number-like strings.
-- Faces are never actually processed: the blur policy is a rule object, there is no camera pipeline.
+- The server keeps everything in memory: users, rooms, reports, receipts and the payout ledger are
+  lost on restart. There is no database, no horizontal scaling and no shared cache.
+- Sessions are 12-hour signed JWTs with no refresh, revocation list or device management. Anyone who
+  extracts a token can use it until it expires.
+- There is no HTTP rate limiting or request throttling; only the trust daily cap and the gift burst
+  limiter exist (client-side and in the WS gift path).
+- Moderation is a local regex scorer plus strike escalation. No hosted model, no human review UI
+  beyond the API queue, no appeal UI (the domain supports appeals; the screen does not).
+- Reports/auto-hide are advisory: nothing is actually hidden from discovery server-side yet.
+- Face blur is a policy object; there is no camera pipeline to blur.
+- Blocking is enforced on the client's lobby list and stored per user server-side, but the server does
+  not filter room listings by block list.
 
 ### Commerce
 
-- Coin packs credit instantly on tap. There is no IAP, no receipt validation, no server ledger.
-- Host payouts are computed (55% split with rounding) and stored as a number. There is no payout
-  rail, tax handling or KYC.
-- Prices are display strings; no currency conversion or storefront price tiers.
+- Coin packs credit instantly through the app; no store purchase flow, no receipt signature check.
+- The dev verifier accepts any receipt starting with `sandbox-`; **it must be replaced before launch**.
+- Payouts are ledger entries with the correct 55/45 arithmetic. There is no payout provider, KYC or
+  tax handling, and no host can withdraw anything.
 
 ### Product surface
 
-- English UI with two seeded Hindi strings; no localisation framework, no RTL support.
+- English UI with two seeded Hindi strings; no localisation framework, no RTL.
 - Avatars are emoji sigils on gradients, not illustration assets.
-- No push notifications, deep links, referral links, sharing or offline handling.
-- No 1-on-1 call recording/transcript UI; no "report user" button in the room (moderation exists,
-  reporting does not).
-- Rooms are static seeded data; no scheduling, capacity enforcement or discovery ranking.
+- No push notifications, deep-link routing (links parse, but nothing registers the scheme), analytics,
+  offline mode or reconnect UX.
+- No 1-on-1 recap view.
+- `expo export` output is functional but unpolished: no image sprites, no bundle splitting.
 
-## 4. What blocks a production launch
+## 4. What still blocks a production launch
 
-| Blocker | Why it blocks | Needs |
+| Blocker | Why it blocks | What is left |
 | --- | --- | --- |
-| Real audio transport | The app cannot carry a voice call | LiveKit/Agora account, token endpoint, `LiveKitVoiceEngine` |
-| Backend + realtime state | Rooms, queues and presence are single-device | Server with rooms/membership/presence (Supabase, Convex, PartyKit) |
-| Auth | No user identity means no trust, coins or moderation history | Sign-in + per-user token issuance |
-| Persistence | Everything resets on restart | Device storage now, server sync later |
-| Payments | Coins are free | RevenueCat/StoreKit + server receipt validation |
-| Host payouts | 55% split is arithmetic only | Payout provider (Stripe Connect / Tango) + KYC |
-| Real moderation | Regex will not hold up at scale | Streaming ASR + hosted classifier + review queue + appeals |
-| Store compliance | 18+ audio social apps need age gating and reporting | Age gate, report/block, privacy policy, data deletion |
+| Real audio | App still uses the mock engine | Install `@livekit/react-native`, implement a connector, create a LiveKit project, set `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` / `LIVEKIT_URL`, pass the connector into `selectVoiceEngine` |
+| Durable backend | Server is single-process, in-memory | Swap `MemoryStore` for Postgres/D1; run multiple instances behind a shared store |
+| Token lifecycle | 12h bearer with no revocation | Refresh tokens, revocation list, device sessions |
+| Payments | Sandbox verifier only | RevenueCat/StoreKit/Play Billing, server-side receipt signature validation, webhook reconciliation |
+| Payouts | Ledger only | Stripe Connect or Tango onboarding, KYC, payout schedule |
+| Hosted moderation | Regex only | Streaming ASR + hosted classifier + review UI + appeal flow + report filtering in discovery |
+| Store compliance | No age gate on web, no privacy policy | Age gate is in-app; add policy pages, data deletion, screenshots, store listings |
+| Durable realtime | No reconnect/backfill | Socket resume tokens, state snapshots with revision numbers |

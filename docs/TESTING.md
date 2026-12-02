@@ -1,50 +1,62 @@
 # Testing
 
-Runner: **Vitest 3** (Node, no device needed). Suite: **10 files, 122 specs**, all passing.
+Runner: **Vitest 3** (Node, no device needed). Suite: **20 files, 237 specs**, all passing.
 
 ```bash
 npm test            # vitest run
 npm run typecheck   # tsc --noEmit (strict, includes tests)
+npm run ci          # typecheck + tests (what CI runs)
+npm run server      # tsx server/index.ts on PORT (default 8787)
 ```
 
-The architecture exists to make this possible: every product rule is a pure function in
-`src/domain/` with no React Native imports, so it runs on Node in about two seconds.
+Every product rule is a pure function in `src/domain/` with no React Native imports, so it runs on
+Node in a few seconds. The server is exercised over real HTTP and real WebSocket connections in
+`tests/server.test.ts` — no mocks of the transport.
 
 ## Inventory
 
 | File | Specs | What it proves |
 | --- | --- | --- |
-| `tests/avatar.test.ts` | 11 | Avatar/aura catalogue integrity, fallbacks for unknown ids, display-name rules (length, handles, links, phone numbers, emoji, trimming), profile creation, `isProfileComplete` requires a passed voice check |
-| `tests/voiceCheck.test.ts` | 11 | Capture is exactly 5s and deterministic per seed; every register passes; silence fails with a reason; a flat synthetic tone fails on human confidence; short capture rejected; out-of-band pitch rejected; register thresholds at 155/215 Hz |
-| `tests/rooms.test.ts` | 8 | Unique room ids, one room per launch wedge, community filters, case-insensitive search over title/topic/host/tags, filter+query combination, buzz ordering without mutating source, listener totals |
-| `tests/stage.test.ts` | 14 | Host on seat 0, seat row sized to the room, queue positions, duplicate/non-member hand raises rejected, hand lowering, admission order, skipping people who left, full-room failure, empty-queue failure, mic toggle, leave-stage returns to audience muted, host seat protected, removal from room |
-| `tests/voiceEngine.test.ts` | 8 | Status transitions, role changes carry publish permission, mic events, errors when disconnected instead of silent no-ops, speaking levels clamped 0..1, disconnect reason, listener unsubscribe, factory wiring |
-| `tests/games.test.ts` | 19 | Trivia deck determinism and size, base scoring, streak bonus and reset, end-of-deck freeze, question bank validity, progress; two-truths validation (count, exactly one lie, empty/duplicate/overlong), trimming, single-score reveal, out-of-range guesses; charades ready/running/done transitions, countdown, solved vs skipped, no answers before start, deck exhaustion, early end |
-| `tests/trust.test.ts` | 10 | Seeded minutes and requests, positive-only accrual, progress and remaining minutes, request blocked under threshold, request once eligible, duplicate and "they asked first" errors, mutual unlock via peer acceptance, accepting an incoming request, no accept without a request, handles hidden until mutual |
-| `tests/safety.test.ts` | 12 | Ordinary text allowed, harassment flagged and warned, threats score above insults, doxxing via phone/address, spam via links, shout escalation capped at 1, mute reserved for severe lines, strike pipeline warn→mute→remove, clean messages leave strikes untouched, default settings, single-key toggle without mutation, blur always in rooms and only relaxed in an unlocked 1-on-1 |
-| `tests/economy.test.ts` | 18 | Welcome balance, affordability, pack credit incl. bonus, unknown pack, deduct + lifetime spend, overdraw message, invalid amounts, 55/45 split with rounding, gift charging and host credit, insufficient funds leave state untouched, unknown gift, cosmetics single purchase and store filtering, priority pass activation/expiry/extension, pass refused without funds |
-| `tests/store.test.ts` | 11 | Draft collection, profile creation + lobby landing, re-check preserves state, room open/back, profile route, trust accrue→request→peer-accept→unlock, incoming request accept, safety toggle, coin purchase + gift + cosmetic through the reducer, priority pass + match route, unknown action returns the same object |
+| `tests/avatar.test.ts` | 11 | Avatar/aura catalogue, unknown-id fallbacks, display-name policy (length, handles, links, phone numbers, emoji, trimming), profile creation, completeness requires voice check |
+| `tests/voiceCheck.test.ts` | 11 | 5s capture determinism, register mapping at 155/215 Hz, silence rejected, flat synthetic tone rejected, short capture rejected, out-of-band pitch rejected |
+| `tests/rooms.test.ts` | 8 | Unique rooms, one per launch wedge, community filters, case-insensitive search, filter+query, ordering, listener totals |
+| `tests/stage.test.ts` | 14 | Host on seat 0, seat row sized to the room, queue positions, duplicate/non-member hands, lowering, admit order, skipping left waiters, full room, empty queue, mic toggle, leave returns to audience muted, host seat protected, removal |
+| `tests/voiceEngine.test.ts` | 8 | Mock engine status/role/mic events, errors when disconnected, speaking clamp, disconnect reason, unsubscribe |
+| `tests/games.test.ts` | 19 | Trivia determinism/scoring/streak/end, two-truths validation and reveal scoring, charades clock/solve/skip/exhaustion |
+| `tests/trust.test.ts` | 10 | Seeded minutes/requests, positive-only accrual, threshold, blocked requests, duplicate and peer-first errors, mutual unlock, accept path, handles hidden until mutual |
+| `tests/safety.test.ts` | 12 | Ordinary text allowed, harassment warned, threats rank above insults, doxxing, spam, shout cap, mute reserved for severe lines, strike pipeline warn→mute→remove, clean messages, defaults, toggle, blur policy |
+| `tests/economy.test.ts` | 18 | Welcome balance, affordability, pack credit incl. bonus, deduct + lifetime spend, overdraw, invalid amounts, 55/45 split with rounding, gift host credit, insufficient funds, cosmetics purchase/store filter, pass activation/extension/refusal |
+| `tests/store.test.ts` | 16 | Drafts, profile creation, re-check, room open/back, profile route, trust accrue→request→peer→unlock, incoming accept, safety toggle, coins/gift/cosmetic through the reducer, pass + match route, age confirm, hydrate, daily cap, block/report |
+| `tests/age.test.ts` | 8 | Birth-year parsing, exactly 18 accepted, under-18 message with years left, junk/short/long input, range limits, trimming, age helper, guidelines copy |
+| `tests/persistence.test.ts` | 10 | Serialise/parse round-trip, null profile, corrupt/missing JSON, version mismatch, malformed sections, non-boolean age flag, save/load/clear through the store, failing storage never throws |
+| `tests/guardrails.test.ts` | 15 | UTC day keys, per-peer/day minutes, remaining allowance, accrual clamps, cap reached, invalid amounts, distinct-session days, unlock guard, session recording, gift burst limit and window expiry |
+| `tests/moderation.test.ts` | 12 | Report creation/trim, self-report and unknown reason, urgent reasons, dedupe, urgent-first queue, reviewed hidden, appealed stays, one appeal, blocks/unblocks, blocked room filtering, auto-hide needs two reporters |
+| `tests/discovery.test.ts` | 11 | Language/community/campus boosts, bounded buzz, time-of-day affinity, ranking order and reasons, Hindi room surfacing, no mutation, tonight picks one per community, campus email domains |
+| `tests/invite.test.ts` | 10 | Scheme and https links, referrer validation, invalid ids throw, bad referrer dropped, parse both shapes, traversal/junk rejection, whitespace, round-trip, invite copy |
+| `tests/serverAuth.test.ts` | 10 | Session sign/verify, tamper and wrong-secret rejection, expiry, weak-secret refusal, bearer parsing, LiveKit token claims (room, publish rights, expiry), wrong-secret rejection, env config |
+| `tests/server.test.ts` | 19 | 401 without a token, anonymous session + wallet, forged token, ranked rooms, unknown room, seeded stage, mock voice token, WS join/broadcast, hand raise, listener denied vs moderator admit, leaving participant, report + moderator-only queue + review, self/unknown report, purchase idempotency, bad receipt, gift charge + payout ledger, unaffordable gift, trust accrual cap, block user |
+| `tests/net.test.ts` | 7 | Client stores the session token and sends it, `ApiError` carries status/code/message, room query building, gift/report/purchase payloads, token swap, http→ws URL mapping, env base validation |
+| `tests/livekitEngine.test.ts` | 8 | LiveKit adapter connects with a server token, publish rights per role, mic/permission forwarding, token failure surfaces an error, mic control refused before connect, disconnect event, engine selection (mock default, LiveKit when wired) |
 
-Totals: 11 + 11 + 8 + 14 + 8 + 19 + 10 + 12 + 18 + 11 = **122**.
+**Total: 237.**
 
 ## What is deliberately not unit-tested
 
-- **Screens and components.** No React Testing Library, no snapshot tests. Rendering is covered only
-  by the Metro web bundle compiling and the dev server answering — that is not a rendering test.
-- **Native modules.** `expo-linear-gradient`, `Switch`, `Modal`, `Animated`, `StatusBar` are trusted
-  platform components; nothing asserts their behaviour.
-- **Timers in the UI.** The host-admit delay, room minute accrual, match countdown and charades
-  interval are exercised only through the pure functions they call (`admitNext`, `tick`), not through
-  a running component.
-- **Audio.** No media path exists to test; `MockVoiceEngine` is tested as a state machine.
-- **Network, payments, persistence.** Not implemented.
+- **Screens and components.** No React Testing Library or snapshots. Rendering is covered only by
+  the Metro dev bundle and the production `expo export` both compiling — not a rendering test.
+- **Native modules.** `expo-linear-gradient`, `Switch`, `Modal`, `Animated`, `StatusBar`,
+  `AsyncStorage`, `expo-clipboard` are trusted platform components.
+- **UI timers.** Host-admit delay, room-minute accrual, match countdown and the charades interval are
+  tested through the pure functions they call (`admitNext`, `tick`, `accrueWithGuardrail`), not through
+  a mounted component.
+- **Audio.** No media path exists to test; `MockVoiceEngine` is tested as a state machine and the
+  LiveKit adapter against a fake room object.
+- **Consent to actual LiveKit servers, App Store/Play billing, Stripe Connect, push and hosted
+  moderation** — those need accounts and devices.
 
-## Gaps worth closing next
+## Known gaps
 
-1. Component tests with `@testing-library/react-native` for onboarding validation, the hand-raise
-   flow and gift sending (the three highest-traffic interactions).
-2. E2E on a real device with Maestro: onboarding → room → hand raise → admit → game → gift.
-3. CI on every push: `npm ci && npm run typecheck && npm test` plus a production web export to catch
-   bundler-only failures.
-4. Property-based tests for economy invariants (balance never negative, host payouts never exceed
-   gift value, split sums to the gift price).
+1. Component tests (`@testing-library/react-native`) for onboarding validation, hand raise and gifting.
+2. E2E on a device with Maestro: onboarding → room → hand raise → admit → game → gift.
+3. Server tests for concurrent joins under load and for token reuse after revocation.
+4. Property-based tests for economy invariants (balance never negative, payout ≤ gift value).

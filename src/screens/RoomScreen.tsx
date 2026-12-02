@@ -22,7 +22,8 @@ import { useApp } from '../state/store';
 import { colors, radius, space, typography } from '../theme/tokens';
 import { GameOverlay } from '../ui/GameOverlay';
 import { Badge, BodyText, Card, GradientOrb, PrimaryButton, Screen, SectionLabel } from '../ui/primitives';
-import { createVoiceEngine, type VoiceEngine } from '../voice/VoiceEngine';
+import { selectVoiceEngine } from '../voice/selectEngine';
+import type { VoiceEngine } from '../voice/VoiceEngine';
 
 const REACTIONS = ['👏', '🔥', '💜', '😂', '🎉'];
 const HOST_ADMIT_DELAY_MS = 2600;
@@ -71,7 +72,7 @@ export function RoomScreen() {
 
   useEffect(() => {
     if (!room) return;
-    const engine = createVoiceEngine();
+    const engine = selectVoiceEngine();
     engineRef.current = engine;
     const unsubscribe = engine.on((event) => {
       if (event.type === 'connected') setEngineStatus('connected');

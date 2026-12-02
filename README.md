@@ -13,8 +13,10 @@ dispatch actions.
 npm install
 npm start          # Expo dev server (scan with Expo Go)
 npm run web        # browser preview
+npm run server     # HTTP + WebSocket backend on :8787
 npm run typecheck  # tsc --noEmit
-npm test           # vitest, domain + state tests (122 tests)
+npm test           # vitest: domain, state, server, client (237 tests)
+npm run ci         # typecheck + tests, same as CI
 ```
 
 ## What is shipped
@@ -26,6 +28,8 @@ npm test           # vitest, domain + state tests (122 tests)
 | 3 | In-call micro-games: trivia, two truths, 60s voice charades | shipped |
 | 4 | Progressive trust unlock + safety (toxicity scoring, face blur) | shipped |
 | 5 | Monetisation: coins, gifts with host payouts, cosmetics, priority 1-on-1 match | shipped |
+| 6 | Persistence, 18+ gate, reports/blocks, anti-farming caps, ranked discovery, invites | shipped |
+| 7 | Backend (HTTP + WS), anonymous sessions, LiveKit tokens, API client, CI | shipped |
 
 ## Product rules that are enforced in code
 
@@ -59,9 +63,11 @@ src/
     rng.ts          seeded RNG for reproducible decks
   voice/         VoiceEngine interface + in-memory mock backend
   state/         single reducer store (onboarding, trust, safety, economy, routing)
+  net/           typed API client for the backend
   screens/       Onboarding, Lobby, Room, You (profile/trust/safety), Match
   ui/            design primitives + game overlay
-tests/           122 vitest specs over the domain and the store
+server/          HTTP + WebSocket backend, sessions, LiveKit tokens, ledger
+tests/           237 vitest specs over domain, store, server and client
 ```
 
 `VoiceEngine` is the seam for real audio. The app runs `MockVoiceEngine`, which records every call a
@@ -82,11 +88,13 @@ they describe.
 
 ## Known limits (summary)
 
-- Audio is simulated: the voice check is fed a synthetic five-second capture, and rooms use the mock
-  transport. No media server, tokens or API keys are wired.
-- Payments are simulated (coin packs credit instantly); there is no store-kit or Stripe integration.
-- State is in memory and resets when the app restarts; there is no backend or persistence yet.
-- Hosts are seeded, not real people; the host-admit step is simulated after you reach the front of
-  the queue so the flow is demoable on one device.
-- Nothing has been clicked through, screenshot-reviewed or run on a device. See
-  [docs/LIMITATIONS.md](./docs/LIMITATIONS.md) for exactly what that means.
+- Audio still runs the mock engine in the app: the LiveKit token endpoint and adapter exist and are
+  tested, but the LiveKit SDK is not installed and no LiveKit project is configured.
+- Payments are verified by a sandbox verifier; no store billing, receipt signature check or payout
+  provider is connected. Coin packs credit instantly.
+- The backend keeps users, rooms, reports and the payout ledger in memory. Restarting the server
+  resets them; the app's own state persists through AsyncStorage.
+- Hosts are seeded, not real people; the client auto-admits you after the queue head so the flow is
+  demoable on one device.
+- Nothing has been clicked through, screenshot-reviewed or run on a device, and CI has not executed on
+  GitHub yet. See [docs/LIMITATIONS.md](./docs/LIMITATIONS.md) for the full ledger.

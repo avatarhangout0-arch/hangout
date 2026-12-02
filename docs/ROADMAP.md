@@ -1,68 +1,69 @@
 # Improvement roadmap
 
-Ranked by what unblocks the next layer of the product. Effort: **S** ≤ ½ day, **M** 1–3 days,
-**L** 1–2 weeks. Nothing here is started; this is the backlog after the five shipped phases.
+Status after phases 6 and 7. **Done** means code exists and is covered by tests; **needs you** means
+it cannot be finished without an account, credential or device that this workspace does not have.
 
-## P0 — Ship blockers (a real user cannot use the app without these)
+## Shipped since the first roadmap (phases 6–7)
 
-| # | Improvement | Why it matters | Where it lands | Effort |
-| --- | --- | --- | --- | --- |
-| 1 | **Real audio transport** (LiveKit preferred: RN SDK, per-participant mute, active-speaker events) | Without it there is no voice product, only voice-shaped UI | `src/voice/LiveKitVoiceEngine.ts` implementing the existing `VoiceEngine` interface; server route to mint tokens | L |
-| 2 | **Backend + realtime room state** | Seats, hands and presence must be shared across devices or rooms are fiction | Server room model mirroring `src/domain/stage.ts`; subscribe/publish; keep pure rules as the authority | L |
-| 3 | **Auth and per-user identity** | Trust minutes, coins and moderation history are meaningless without a stable user | Anonymous device session first, upgrade to account; user id into `Profile`, engine tokens, D1/Postgres rows | M |
-| 4 | **Persistence** | Coins, unlocks and settings vanish on restart today | AsyncStorage/MMKV adapter behind a store middleware, then server sync | S–M |
-| 5 | **Payments with receipt validation** | Coin packs currently credit for free | RevenueCat for IAP; server validates receipts before crediting `economy.ts` | M |
-| 6 | **Host payouts** | The 55% split is arithmetic only | Stripe Connect (or Tango) onboarding, payout ledger derived from `splitGift` | L |
+| Area | What exists now | Still needs you |
+| --- | --- | --- |
+| Persistence | `src/state/persistence.ts` + AsyncStorage adapter; versioned, defensive parsing, debounced saves, hydration on boot | Nothing for device storage; server sync when auth lands |
+| Anonymous auth | `server/auth.ts` signed sessions, bearer middleware, 401s tested | Refresh tokens + revocation list |
+| Backend + realtime | `server/app.ts`: rooms, ranked discovery, stage actions over WebSocket, reports queue, wallet, gift ledger, trust accrual, block list; tested with real HTTP/WS clients | Postgres/D1 instead of `MemoryStore`, multi-instance, reconnect/backfill |
+| LiveKit | Server mints scoped tokens (`server/livekit.ts`, tested) and a `LiveKitVoiceEngine` adapter exists (tested against a fake room) | `npm i @livekit/react-native livekit-client`, write the connector, create a LiveKit project, set `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` / `LIVEKIT_URL`, pass the connector into `selectVoiceEngine` |
+| Age gate | 18+ birth-year gate with guidelines and checkbox, persisted | Privacy policy + terms pages, store age ratings |
+| Reports & blocks | Report reasons/queue/review/appeal domain, in-room report sheet, block list, urgent-first moderation queue, auto-hide signal | Moderation staff UI, filtering blocked people out of server-side discovery |
+| Anti-farming | Daily minute cap per peer, two-separate-calls rule before unlock, gift burst limiter | Device-level rate limits, fraud scoring |
+| Discovery | Transparent ranking on language/community/campus/time/buzz, tonight picks | Real presence counts from the server room store |
+| Invites | Scheme + https link builders/parsers, copy link in the room | Register the `hangout://` scheme handler and universal links |
+| CI | `.github/workflows/ci.yml`: typecheck → tests → production web export | First run on GitHub, branch protection |
+| Payments (server) | Idempotent receipt verification endpoint + wallet credits | RevenueCat/StoreKit/Play Billing, real receipt signature validation |
 
-## P1 — Trust, safety depth, and the gaming risk around it
+## What is left, in order
 
-| # | Improvement | Why it matters | Effort |
-| --- | --- | --- | --- |
-| 7 | **Report / block buttons in the room**, with a review queue | Moderation without user reporting misses most harassment; app stores expect it | M |
-| 8 | **Streaming ASR + hosted classifier** replacing the regex scorer | Regex misses paraphrase, sarcasm and code words; keep `assessMessage` as the interface | M |
-| 9 | **Appeals and strike history** | Auto-removal without appeal churns good users | S–M |
-| 10 | **Gift fraud and self-gifting checks**, rate limits on gifts/hand raises | First place a coin economy gets abused | S |
-| 11 | **Age gate + community guidelines acceptance** | 18+ audio social apps need it for both stores | S |
-| 12 | **Trust abuse guards**: cap minutes per peer per day, require two distinct sessions | Otherwise two colluding accounts farm unlocks | S |
+### P0 — before any real user
 
-## P2 — Growth, retention, and the wedge
+1. **LiveKit wiring** (above). Everything else about audio is done; this is installation + credentials.
+2. **Durable store**: implement the `MemoryStore` interface against Postgres or D1, keep the tests.
+3. **Payments**: replace the `sandbox-` verifier with RevenueCat + Apple/Google signature checks;
+   reconcile webhooks into the wallet.
+4. **Payouts**: Stripe Connect onboarding + ledger export, minimum threshold and KYC.
+5. **Session hardening**: refresh tokens, revocation, device list, HTTPS-only origin.
 
-| # | Improvement | Why it matters | Effort |
-| --- | --- | --- | --- |
-| 13 | **Room discovery ranking** by language, community, timezone and freshness; a "tonight" schedule | The lobby is a static list; the wedge depends on the right room being visible at the right hour | M |
-| 14 | **Host program**: host onboarding, payout dashboard, weekly incentives | Gift revenue depends on hosts showing up consistently | M |
-| 15 | **Campus verification** (`.edu` / `.ca`) for campus lounges | The blueprint's second wedge needs a trust signal | S–M |
-| 16 | **Invites and shareable room cards** (deep link into a room) | Cheapest acquisition loop for diaspora communities | S–M |
-| 17 | **Return hooks**: notifications when your communities open, "your trust minutes with X", host streaks | 30-minute sessions are the goal; a reason to come back is required | M |
-| 18 | **1-on-1 recap** ("you talked 12 min, played 2 rounds") with a safe shareable card | Turns a good call into a referral without exposing identity | S |
-| 19 | **Analytics + experiments** (PostHog): onboarding funnel, room join → hand raise → gift | Every pricing and discovery choice above will otherwise be guesswork | S |
+### P1 — safety maturity
 
-## P3 — Craft, accessibility, localisation
+6. **Hosted moderation**: streaming ASR + a hosted classifier behind `assessMessage`, with a review
+   UI and appeal screen for users (domain already supports appeals).
+7. **Report-driven hiding**: exclude targets with open urgent reports or auto-hide threshold from
+   discovery and from joining rooms.
+8. **Server-side block filtering** in room discovery and matching.
+9. **Abuse telemetry**: structured logs, alerting on report spikes, gift anomaly detection.
 
-| # | Improvement | Why it matters | Effort |
-| --- | --- | --- | --- |
-| 20 | **Illustrated avatars** replacing emoji sigils; layered accessories as cosmetics | Emoji avatars undermine the "expressive avatar" promise and cap cosmetic revenue | M |
-| 21 | **Localisation**: Hindi, Punjabi, Tagalog, Mandarin, Spanish; RTL plumbing | The wedge is diaspora communities; English-only limits it | M |
-| 22 | **Accessibility pass**: screen-reader labels, dynamic type, reduce-motion, contrast | Voice-only social apps are used by low-vision users; also store review | M |
-| 23 | **Motion and haptics system** for mic changes, gift sending, hand raised | Cheap perceived quality; reinforces state changes | S |
-| 24 | **Performance**: production web export, bundle budget, list virtualisation, image sprites | 2.4 MB dev bundle is not a number to ship on | S–M |
-| 25 | **Reconnect and degraded-network UX** (audio dropping, room full, pass expired) | Voice apps are judged on the bad-network case | M |
+### P2 — growth and retention
 
-## Quick wins worth doing next (all S, no new dependencies)
+10. **Push notifications** for community rooms and host schedules (Expo Notifications + APNs/FCM).
+11. **Deep-link routing** for invite links on both platforms.
+12. **Host program**: payout dashboard, weekly incentives, host onboarding/training.
+13. **Campus verification**: `.edu`/`.ca` email proof wired to the campus boost that already exists in
+    `discovery.ts`.
+14. **1-on-1 recap card** after a call, safe to share, no identity exposure.
+15. **Analytics + experiments** (PostHog): onboarding funnel, join → hand raise → gift.
 
-1. **CI**: GitHub Actions running `npm ci && npm run typecheck && npm test` on every push — the gate
-   used manually for all five phases, automated.
-2. **Component tests** for onboarding validation, hand raise and gift sending with
-   `@testing-library/react-native`.
-3. **Persistence adapter** for the store (AsyncStorage) so coins and unlocks survive restart.
-4. **Report button** in the room wired to `assessMessage` + a host queue (moderation exists, the
-   report path does not).
-5. **Age gate screen** before onboarding — cheapest compliance win before any store submission.
-6. **Replace the demo admit timer** with a "you are #1, host is deciding" state plus a manual
-   "simulate host" toggle in a debug menu, so demos don't look automatic.
+### P3 — craft
 
-## Sequencing suggestion
+16. **Illustrated avatars** replacing emoji sigils; accessories as cosmetics.
+17. **Localisation** (Hindi, Punjabi, Tagalog, Mandarin, Spanish) + RTL.
+18. **Accessibility pass**: screen-reader labels, dynamic type, reduce motion, contrast.
+19. **Component tests + device E2E** (RNTL, Maestro).
+20. **Reconnect UX** and revision-based state backfill.
 
-`1 (audio) + 2 (backend) + 3 (auth)` are one chunk — build them together on a single room server.
-`4 (persistence)` and `5 (payments)` follow immediately after, then `7–10 (safety depth)` before any
-public launch, because the first abuse wave arrives with the first real users.
+## What I could not do here, and why
+
+- **Install and verify LiveKit** — needs your LiveKit project and keys; the SDK also brings native
+  modules that cannot be exercised without a device.
+- **Process real payments/payouts** — needs Apple/Google/RevenueCat and Stripe accounts, plus store
+  builds signed with your certificates.
+- **Push notifications** — needs APNs/FCM credentials and a physical device.
+- **Device, visual and accessibility verification** — no simulator, camera, microphone or screen in
+  this workspace.
+- **Hosted moderation** — needs an ASR/moderation provider and its API key.
