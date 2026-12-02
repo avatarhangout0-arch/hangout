@@ -1,16 +1,116 @@
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getRoom } from '../domain/rooms';
+import {
+  admitNext,
+  audienceCount,
+  createDemoStage,
+  isOnStage,
+  leaveStage,
+  lowerHand,
+  queuePosition,
+  raiseHand,
+  toggleMic,
+  type StageState,
+} from '../domain/stage';
 import { useApp } from '../state/store';
 import { colors, radius, space, typography } from '../theme/tokens';
-import { Badge, BodyText, Card, GradientOrb, Screen, SectionLabel } from '../ui/primitives';
+import { Badge, BodyText, Card, GradientOrb, PrimaryButton, Screen, SectionLabel } from '../ui/primitives';
+import { createVoiceEngine, type VoiceEngine } from '../voice/VoiceEngine';
+
+const REACTIONS = ['👏', '🔥', '💜', '😂', '🎉'];
+const HOST_ADMIT_DELAY_MS = 2600;
+
+interface FloatingReaction {
+  key: number;
+  emoji: string;
+}
 
 export function RoomScreen() {
   const { state, goBackToLobby } = useApp();
   const room = state.activeRoomId ? getRoom(state.activeRoomId) : undefined;
+  const profile = state.profile;
 
-  if (!room) {
+  const self = useMemo(
+    () => ({
+      id: profile?.id ?? 'self',
+      name: profile?.displayName ?? 'You',
+      avatarId: profile?.avatarId ?? 'aurora',
+      themeId: profile?.themeId ?? 'violet',
+    }),
+    [profile],
+  );
+
+  const [stage, setStage] = useState<StageState | null>(() =>
+    room ? createDemoStage(room, self) : null,
+  );
+  const [toast, setToast] = useState<string | null>(null);
+  const [engineStatus, setEngineStatus] = useState<string>('idle');
+  const [reactions, setReactions] = useState<FloatingReaction[]>([]);
+
+  const engineRef = useRef<VoiceEngine | null>(null);
+  const admitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flash = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  useEffect(() => {
+    if (!room) return;
+    const engine = createVoiceEngine();
+    engineRef.current = engine;
+    const unsubscribe = engine.on((event) => {
+      if (event.type === 'connected') setEngineStatus('connected');
+      if (event.type === 'disconnected') setEngineStatus('disconnected');
+    });
+    void engine.connect({ roomId: room.id, participantId: self.id, role: 'listener' });
+
+    return () => {
+      unsubscribe();
+      void engine.disconnect('left-room');
+      engineRef.current = null;
+    };
+  }, [room, self.id]);
+
+  useEffect(
+    () => () => {
+      if (admitTimer.current) clearTimeout(admitTimer.current);
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    },
+    [],
+  );
+
+  const onStage = stage ? isOnStage(stage, self.id) : false;
+  const inQueue = stage ? stage.queue.includes(self.id) : false;
+  const position = stage ? queuePosition(stage, self.id) : 0;
+
+  // The host "admits" you a couple of seconds after you reach the front of the
+  // queue, so the hand-raise flow is demoable end to end without a second
+  // device. A real room drives this from the host's admit action.
+  useEffect(() => {
+    if (!stage || onStage || !inQueue || position !== 1) return;
+    admitTimer.current = setTimeout(() => {
+      setStage((current) => {
+        if (!current) return current;
+        const result = admitNext(current);
+        if (!result.ok) return current;
+        void engineRef.current?.setRole('speaker');
+        void engineRef.current?.setMicrophoneEnabled(true);
+        flash(result.message ?? 'You are on the mic.');
+        return result.state;
+      });
+    }, HOST_ADMIT_DELAY_MS);
+
+    return () => {
+      if (admitTimer.current) clearTimeout(admitTimer.current);
+    };
+  }, [stage, onStage, inQueue, position, flash]);
+
+  if (!room || !stage) {
     return (
       <Screen>
         <View style={styles.missing}>
@@ -24,57 +124,195 @@ export function RoomScreen() {
     );
   }
 
+  const handleHand = () => {
+    if (onStage) {
+      const result = leaveStage(stage, self.id);
+      if (result.ok) {
+        setStage(result.state);
+        void engineRef.current?.setMicrophoneEnabled(false);
+        void engineRef.current?.setRole('listener');
+        flash('Mic released.');
+      }
+      return;
+    }
+
+    if (inQueue) {
+      const result = lowerHand(stage, self.id);
+      if (result.ok) setStage(result.state);
+      flash('Hand lowered.');
+      return;
+    }
+
+    const result = raiseHand(stage, self.id);
+    setStage(result.state);
+    flash(result.message ?? 'Hand raised.');
+  };
+
+  const handleMic = () => {
+    const result = toggleMic(stage, self.id);
+    if (!result.ok) return;
+    setStage(result.state);
+    const seat = result.state.seats.find((candidate) => candidate?.id === self.id);
+    void engineRef.current?.setMicrophoneEnabled(!(seat?.micMuted ?? true));
+  };
+
+  const handleReaction = (emoji: string) => {
+    const key = Date.now() + Math.random();
+    setReactions((current) => [...current, { key, emoji }].slice(-6));
+    setTimeout(() => {
+      setReactions((current) => current.filter((item) => item.key !== key));
+    }, 2400);
+  };
+
+  const listeners = audienceCount(stage) + stage.seats.filter(Boolean).length;
+  const audience = Object.values(stage.audience);
+
   return (
     <Screen>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.page}>
-          <Pressable onPress={goBackToLobby} accessibilityRole="button" accessibilityLabel="Back to lounge">
-            <Text style={styles.backLink}>← Lounge</Text>
-          </Pressable>
-
-          <View style={styles.titleRow}>
-            <View style={styles.titleCopy}>
-              <Text style={styles.title}>{room.title}</Text>
-              <BodyText style={styles.muted}>{room.topic}</BodyText>
+          <View style={styles.topBar}>
+            <Pressable onPress={goBackToLobby} accessibilityRole="button" accessibilityLabel="Back to lounge">
+              <Text style={styles.backLink}>← Lounge</Text>
+            </Pressable>
+            <View style={styles.liveChip}>
+              <View style={styles.liveDot} />
+              <Text style={styles.liveText}>LIVE · {listeners}</Text>
             </View>
+          </View>
+
+          <View style={styles.titleCopy}>
+            <Text style={styles.title}>{room.title}</Text>
+            <BodyText style={styles.muted}>{room.topic}</BodyText>
           </View>
 
           <View style={styles.badgeRow}>
-            <Badge label={`${room.listenerCount} listening`} tone="live" />
             <Badge label={room.language} />
             <Badge label={room.community} />
+            <Badge label={engineStatus === 'connected' ? 'audio connected' : 'connecting…'} tone="gold" />
           </View>
 
           <Card style={styles.stage}>
-            <SectionLabel>On stage</SectionLabel>
-            <View style={styles.hostRow}>
-              <GradientOrb avatarId={room.host.avatarId} themeId={room.host.themeId} size={52} />
-              <View style={styles.hostCopy}>
-                <Text style={styles.hostName}>{room.host.name}</Text>
-                <Text style={styles.hostTag}>{room.host.tagline}</Text>
-              </View>
-              <Badge label="host" tone="gold" />
+            <View style={styles.stageHeader}>
+              <SectionLabel>On stage</SectionLabel>
+              <Text style={styles.queueInfo}>
+                {stage.queue.length > 0 ? `${stage.queue.length} hand(s) up` : 'no hands up'}
+              </Text>
             </View>
 
             <View style={styles.seatRow}>
-              {Array.from({ length: room.stageSeats }).map((_, index) => (
-                <View key={index} style={styles.seat}>
-                  <Text style={styles.seatIcon}>{index === 0 ? '🎧' : '＋'}</Text>
-                  <Text style={styles.seatLabel}>{index === 0 ? 'Host' : 'Open'}</Text>
-                </View>
-              ))}
+              {stage.seats.map((seat, index) => {
+                if (!seat) {
+                  const waiting = stage.queue.length > 0;
+                  return (
+                    <View key={`open-${index}`} style={styles.openSeat}>
+                      <Text style={styles.openIcon}>{waiting ? '✋' : '＋'}</Text>
+                      <Text style={styles.seatLabel}>open</Text>
+                    </View>
+                  );
+                }
+
+                const isSelf = seat.id === self.id;
+                return (
+                  <View key={seat.id} style={styles.seat}>
+                    <View style={[styles.speakingRing, seat.speaking && !seat.micMuted && styles.speakingActive]}>
+                      <GradientOrb avatarId={seat.avatarId} themeId={seat.themeId} size={54} />
+                      <View style={[styles.micBadge, seat.micMuted && styles.micBadgeMuted]}>
+                        <Text style={styles.micBadgeIcon}>{seat.micMuted ? '🔇' : '🎙'}</Text>
+                      </View>
+                    </View>
+                    <Text style={[styles.seatName, isSelf && styles.seatNameSelf]} numberOfLines={1}>
+                      {isSelf ? 'You' : seat.name}
+                    </Text>
+                    <Text style={styles.seatRole}>{seat.role === 'host' ? 'host' : 'speaker'}</Text>
+                  </View>
+                );
+              })}
             </View>
           </Card>
 
-          <Card style={styles.next}>
-            <Text style={styles.nextTitle}>Live audience arrives next</Text>
-            <BodyText style={styles.muted}>
-              Phase 2 wires the real room: mic seats, the hand-raise queue, live reactions, and the
-              voice engine that joins you to the stage.
-            </BodyText>
+          <View style={styles.actions}>
+            {onStage ? (
+              <View style={styles.rowGap}>
+                <PrimaryButton
+                  label={
+                    stage.seats.find((seat) => seat?.id === self.id)?.micMuted
+                      ? 'Unmute mic'
+                      : 'Mute mic'
+                  }
+                  onPress={handleMic}
+                  style={styles.flex}
+                />
+                <Pressable onPress={handleHand} style={styles.secondaryAction} accessibilityRole="button">
+                  <Text style={styles.secondaryLabel}>Leave stage</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <PrimaryButton
+                label={inQueue ? `Hand up · #${position} · tap to cancel` : 'Raise hand to speak'}
+                onPress={handleHand}
+                disabled={position === 1}
+              />
+            )}
+            {inQueue && position === 1 ? (
+              <BodyText style={styles.waiting}>The host is about to bring you up…</BodyText>
+            ) : null}
+          </View>
+
+          <Card style={styles.audienceCard}>
+            <View style={styles.stageHeader}>
+              <SectionLabel>In the audience</SectionLabel>
+              <Text style={styles.queueInfo}>{audience.length} listening</Text>
+            </View>
+            <View style={styles.audienceRow}>
+              {audience.slice(0, 6).map((person) => (
+                <View key={person.id} style={styles.audiencePerson}>
+                  <GradientOrb avatarId={person.avatarId} themeId={person.themeId} size={34} ring={false} />
+                  <Text style={styles.audienceName} numberOfLines={1}>
+                    {person.id === self.id ? 'You' : person.name}
+                  </Text>
+                </View>
+              ))}
+              {audience.length > 6 ? (
+                <View style={styles.audienceMore}>
+                  <Text style={styles.audienceMoreText}>+{audience.length - 6}</Text>
+                </View>
+              ) : null}
+            </View>
           </Card>
 
-          <BodyText style={styles.foot}>Everyone here passed the same 5-second voice check.</BodyText>
+          <View style={styles.reactionBar}>
+            {REACTIONS.map((emoji) => (
+              <Pressable
+                key={emoji}
+                onPress={() => handleReaction(emoji)}
+                accessibilityRole="button"
+                accessibilityLabel={`React ${emoji}`}
+                style={styles.reactionButton}
+              >
+                <Text style={styles.reactionEmoji}>{emoji}</Text>
+              </Pressable>
+            ))}
+          </View>
+
+          <View style={styles.floatingRow} pointerEvents="none">
+            {reactions.map((item) => (
+              <Text key={item.key} style={styles.floatingEmoji}>
+                {item.emoji}
+              </Text>
+            ))}
+          </View>
+
+          {toast ? (
+            <View style={styles.toast}>
+              <Text style={styles.toastText}>{toast}</Text>
+            </View>
+          ) : null}
+
+          <BodyText style={styles.foot}>
+            Demo audio transport: mic seats, queue and roles run through the same engine interface a
+            LiveKit build would use.
+          </BodyText>
         </View>
       </ScrollView>
     </Screen>
@@ -83,35 +321,59 @@ export function RoomScreen() {
 
 const styles = StyleSheet.create({
   scroll: { flexGrow: 1, paddingBottom: space.xxxl },
-  page: {
-    width: '100%',
-    maxWidth: 560,
-    alignSelf: 'center',
-    paddingTop: space.xl,
-    gap: space.lg,
-  },
-  missing: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-  },
+  page: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingTop: space.xl, gap: space.lg },
+  missing: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm },
+  topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   backLink: { ...typography.small, color: colors.textMuted },
-  titleRow: { flexDirection: 'row', gap: space.md },
-  titleCopy: { flex: 1, gap: space.xs },
+  liveChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255, 92, 157, 0.14)',
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
+  liveText: { ...typography.tiny, color: colors.text },
+  titleCopy: { gap: space.xs },
   title: { ...typography.h1, color: colors.text },
   muted: { ...typography.small, color: colors.textMuted },
   badgeRow: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
-  stage: { gap: space.md },
-  hostRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  hostCopy: { flex: 1 },
-  hostName: { ...typography.h3, color: colors.text },
-  hostTag: { ...typography.small, color: colors.textFaint },
-  seatRow: { flexDirection: 'row', gap: space.sm, marginTop: space.xs },
-  seat: {
+  stage: { gap: space.lg },
+  stageHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  queueInfo: { ...typography.tiny, color: colors.textFaint, textTransform: 'none', letterSpacing: 0 },
+  seatRow: { flexDirection: 'row', justifyContent: 'space-between', gap: space.sm },
+  seat: { flex: 1, alignItems: 'center', gap: 4, maxWidth: 92 },
+  speakingRing: {
+    padding: 3,
+    borderRadius: 40,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  speakingActive: { borderColor: colors.mint },
+  micBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.surface,
+  },
+  micBadgeMuted: { backgroundColor: colors.surfaceAlt },
+  micBadgeIcon: { fontSize: 10 },
+  seatName: { ...typography.small, color: colors.text, marginTop: 2 },
+  seatNameSelf: { color: colors.mint },
+  seatRole: { ...typography.tiny, color: colors.textFaint, textTransform: 'none', letterSpacing: 0 },
+  openSeat: {
     flex: 1,
-    aspectRatio: 1,
-    maxWidth: 78,
+    maxWidth: 92,
+    height: 92,
     borderRadius: radius.md,
     borderWidth: 1,
     borderStyle: 'dashed',
@@ -121,9 +383,60 @@ const styles = StyleSheet.create({
     gap: 2,
     backgroundColor: colors.bg,
   },
-  seatIcon: { fontSize: 16 },
+  openIcon: { fontSize: 18 },
   seatLabel: { ...typography.tiny, color: colors.textFaint, textTransform: 'none', letterSpacing: 0 },
-  next: { gap: space.xs, backgroundColor: colors.bgElevated },
-  nextTitle: { ...typography.h3, color: colors.text },
+  actions: { gap: space.sm },
+  rowGap: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
+  flex: { flex: 1 },
+  secondaryAction: {
+    paddingHorizontal: space.lg,
+    paddingVertical: 16,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  secondaryLabel: { ...typography.small, color: colors.textMuted },
+  waiting: { ...typography.small, color: colors.textFaint, textAlign: 'center' },
+  audienceCard: { gap: space.md },
+  audienceRow: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start' },
+  audiencePerson: { alignItems: 'center', gap: 4, width: 44 },
+  audienceName: { ...typography.tiny, color: colors.textMuted, textTransform: 'none', letterSpacing: 0 },
+  audienceMore: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.surfaceAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  audienceMoreText: { ...typography.tiny, color: colors.textMuted },
+  reactionBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.borderSoft,
+    borderRadius: radius.pill,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+  },
+  reactionButton: { paddingHorizontal: 8, paddingVertical: 2 },
+  reactionEmoji: { fontSize: 22 },
+  floatingRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: space.sm,
+    minHeight: 26,
+  },
+  floatingEmoji: { fontSize: 20 },
+  toast: {
+    backgroundColor: colors.primarySoft,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: radius.md,
+    paddingVertical: space.md,
+    paddingHorizontal: space.lg,
+  },
+  toastText: { ...typography.small, color: colors.text, textAlign: 'center' },
   foot: { ...typography.small, color: colors.textFaint, textAlign: 'center' },
 });
