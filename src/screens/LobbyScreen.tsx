@@ -21,7 +21,7 @@ const VIBE_COLOR: Record<string, string> = {
 };
 
 export function LobbyScreen() {
-  const { state, openRoom, openYou } = useApp();
+  const { state, openRoom, openYou, openMatch } = useApp();
   const [filter, setFilter] = useState<CommunityFilter>('all');
   const [query, setQuery] = useState('');
 
@@ -51,7 +51,7 @@ export function LobbyScreen() {
             </Pressable>
             <View style={styles.coinChip}>
               <Text style={styles.coinIcon}>🪙</Text>
-              <Text style={styles.coinValue}>{profile?.coins ?? 0}</Text>
+              <Text style={styles.coinValue}>{state.economy.coins}</Text>
             </View>
           </View>
 
@@ -74,6 +74,19 @@ export function LobbyScreen() {
                 Join →
               </Text>
             </View>
+          </Card>
+
+          <Card
+            onPress={openMatch}
+            accessibilityLabel="Skip the line with a priority 1-on-1 voice match"
+            style={styles.matchCard}
+          >
+            <Text style={styles.matchEmoji}>⚡</Text>
+            <View style={styles.matchCopy}>
+              <Text style={styles.matchTitle}>Skip the line</Text>
+              <BodyText style={styles.matchBody}>Priority 1-on-1 voice match during peak hours.</BodyText>
+            </View>
+            <Text style={styles.matchArrow}>→</Text>
           </Card>
 
           <View style={styles.filters}>
@@ -240,6 +253,18 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: colors.primary,
   },
+  matchCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    borderColor: colors.border,
+    backgroundColor: colors.bgElevated,
+  },
+  matchEmoji: { fontSize: 22 },
+  matchCopy: { flex: 1, gap: 2 },
+  matchTitle: { ...typography.h3, color: colors.text },
+  matchBody: { ...typography.small, color: colors.textMuted },
+  matchArrow: { color: colors.textFaint, fontSize: 16 },
   filters: {
     flexDirection: 'row',
     gap: space.sm,

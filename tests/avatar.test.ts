@@ -74,7 +74,7 @@ describe('createProfile', () => {
     expect(profile.displayName).toBe('NightOwl');
     expect(profile.avatarId).toBe('comet');
     expect(profile.themeId).toBe('gold');
-    expect(profile.coins).toBe(0);
+    expect(profile.verifiedAt).toBe(base.verifiedAt);
   });
 
   it('coerces unknown avatar/theme ids to a real one', () => {

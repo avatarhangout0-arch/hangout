@@ -1,6 +1,14 @@
 import React, { createContext, useCallback, useContext, useMemo, useReducer } from 'react';
 
 import { createProfile, DEFAULT_AVATAR_ID, DEFAULT_THEME_ID } from '../domain/avatar';
+import {
+  buyCoins,
+  buyCosmetic,
+  buyPriorityPass,
+  createEconomy,
+  sendGift,
+  type EconomyState,
+} from '../domain/economy';
 import { DEFAULT_SAFETY, toggleSafety, type SafetySettings } from '../domain/safety';
 import {
   acceptUnlockRequest,
@@ -13,7 +21,7 @@ import {
 } from '../domain/trust';
 import type { Profile } from '../domain/types';
 
-export type Route = 'onboarding' | 'lobby' | 'room' | 'you';
+export type Route = 'onboarding' | 'lobby' | 'room' | 'you' | 'match';
 
 export interface Draft {
   displayName: string;
@@ -28,7 +36,8 @@ export interface AppState {
   activeRoomId: string | null;
   trust: TrustLedger;
   safety: SafetySettings;
-  /** Short message shown once above the trust list. */
+  economy: EconomyState;
+  /** Short message shown once above the current screen's content. */
   notice: string | null;
 }
 
@@ -39,6 +48,7 @@ const initialState: AppState = {
   activeRoomId: null,
   trust: createTrustLedger(),
   safety: DEFAULT_SAFETY,
+  economy: createEconomy(),
   notice: null,
 };
 
@@ -50,11 +60,17 @@ export type Action =
   | { type: 'route/lobby' }
   | { type: 'route/room'; roomId: string }
   | { type: 'route/you' }
+  | { type: 'route/match' }
   | { type: 'trust/accrue'; peerId: string; minutes: number }
   | { type: 'trust/request'; peerId: string }
   | { type: 'trust/accept'; peerId: string }
   | { type: 'trust/peer-accept'; peerId: string }
   | { type: 'safety/toggle'; key: keyof SafetySettings }
+  | { type: 'coins/buy'; packId: string }
+  | { type: 'gift/send'; giftId: string }
+  | { type: 'cosmetic/buy'; cosmeticId: string }
+  | { type: 'pass/buy'; now: number }
+  | { type: 'notice/set'; message: string }
   | { type: 'notice/clear' };
 
 export function reducer(state: AppState, action: Action): AppState {
@@ -88,6 +104,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, route: 'room', activeRoomId: action.roomId };
     case 'route/you':
       return { ...state, route: 'you', activeRoomId: null };
+    case 'route/match':
+      return { ...state, route: 'match', activeRoomId: null };
     case 'trust/accrue':
       return {
         ...state,
@@ -111,6 +129,24 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case 'safety/toggle':
       return { ...state, safety: toggleSafety(state.safety, action.key) };
+    case 'coins/buy': {
+      const result = buyCoins(state.economy, action.packId);
+      return { ...state, economy: result.economy, notice: result.message };
+    }
+    case 'gift/send': {
+      const result = sendGift(state.economy, action.giftId);
+      return { ...state, economy: result.economy, notice: result.message };
+    }
+    case 'cosmetic/buy': {
+      const result = buyCosmetic(state.economy, action.cosmeticId);
+      return { ...state, economy: result.economy, notice: result.message };
+    }
+    case 'pass/buy': {
+      const result = buyPriorityPass(state.economy, action.now);
+      return { ...state, economy: result.economy, notice: result.message };
+    }
+    case 'notice/set':
+      return { ...state, notice: action.message };
     case 'notice/clear':
       return { ...state, notice: null };
     default:
@@ -126,12 +162,18 @@ interface AppContextValue {
   completeVoiceCheck: (voiceProfile: Profile['voiceProfile']) => void;
   openRoom: (roomId: string) => void;
   openYou: () => void;
+  openMatch: () => void;
   goBackToLobby: () => void;
   accrueTrust: (peerId: string, minutes: number) => void;
   requestTrust: (peerId: string) => void;
   acceptTrust: (peerId: string) => void;
   simulatePeerAccept: (peerId: string) => void;
   toggleSafetySetting: (key: keyof SafetySettings) => void;
+  purchaseCoins: (packId: string) => void;
+  purchaseGift: (giftId: string) => void;
+  purchaseCosmetic: (cosmeticId: string) => void;
+  purchasePriorityPass: () => void;
+  setNotice: (message: string) => void;
   clearNotice: () => void;
 }
 
@@ -150,6 +192,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   const openRoom = useCallback((roomId: string) => dispatch({ type: 'route/room', roomId }), []);
   const openYou = useCallback(() => dispatch({ type: 'route/you' }), []);
+  const openMatch = useCallback(() => dispatch({ type: 'route/match' }), []);
   const goBackToLobby = useCallback(() => dispatch({ type: 'route/lobby' }), []);
   const accrueTrust = useCallback(
     (peerId: string, minutes: number) => dispatch({ type: 'trust/accrue', peerId, minutes }),
@@ -165,6 +208,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (key: keyof SafetySettings) => dispatch({ type: 'safety/toggle', key }),
     [],
   );
+  const purchaseCoins = useCallback((packId: string) => dispatch({ type: 'coins/buy', packId }), []);
+  const purchaseGift = useCallback((giftId: string) => dispatch({ type: 'gift/send', giftId }), []);
+  const purchaseCosmetic = useCallback(
+    (cosmeticId: string) => dispatch({ type: 'cosmetic/buy', cosmeticId }),
+    [],
+  );
+  const purchasePriorityPass = useCallback(
+    () => dispatch({ type: 'pass/buy', now: Date.now() }),
+    [],
+  );
+  const setNotice = useCallback((message: string) => dispatch({ type: 'notice/set', message }), []);
   const clearNotice = useCallback(() => dispatch({ type: 'notice/clear' }), []);
 
   const value = useMemo(
@@ -176,12 +230,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       completeVoiceCheck,
       openRoom,
       openYou,
+      openMatch,
       goBackToLobby,
       accrueTrust,
       requestTrust,
       acceptTrust,
       simulatePeerAccept,
       toggleSafetySetting,
+      purchaseCoins,
+      purchaseGift,
+      purchaseCosmetic,
+      purchasePriorityPass,
+      setNotice,
       clearNotice,
     }),
     [
@@ -192,12 +252,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       completeVoiceCheck,
       openRoom,
       openYou,
+      openMatch,
       goBackToLobby,
       accrueTrust,
       requestTrust,
       acceptTrust,
       simulatePeerAccept,
       toggleSafetySetting,
+      purchaseCoins,
+      purchaseGift,
+      purchaseCosmetic,
+      purchasePriorityPass,
+      setNotice,
       clearNotice,
     ],
   );

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { GIFTS } from '../domain/economy';
 import { getRoom } from '../domain/rooms';
 import {
   admitNext,
@@ -29,7 +30,7 @@ interface FloatingReaction {
 }
 
 export function RoomScreen() {
-  const { state, goBackToLobby, accrueTrust } = useApp();
+  const { state, goBackToLobby, accrueTrust, purchaseGift, clearNotice } = useApp();
   const room = state.activeRoomId ? getRoom(state.activeRoomId) : undefined;
   const profile = state.profile;
 
@@ -85,6 +86,13 @@ export function RoomScreen() {
     },
     [],
   );
+
+  // Economy and trust actions speak through the store notice; surface it once.
+  useEffect(() => {
+    if (!state.notice) return;
+    flash(state.notice);
+    clearNotice();
+  }, [state.notice, flash, clearNotice]);
 
   const onStage = stage ? isOnStage(stage, self.id) : false;
   const inQueue = stage ? stage.queue.includes(self.id) : false;
@@ -328,6 +336,28 @@ export function RoomScreen() {
             ))}
           </View>
 
+          <Card style={styles.giftCard}>
+            <View style={styles.stageHeader}>
+              <SectionLabel>Send a gift</SectionLabel>
+              <Text style={styles.queueInfo}>{state.economy.coins} coins</Text>
+            </View>
+            <View style={styles.giftRow}>
+              {GIFTS.map((gift) => (
+                <Pressable
+                  key={gift.id}
+                  onPress={() => purchaseGift(gift.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Send ${gift.name} for ${gift.coins} coins`}
+                  style={styles.gift}
+                >
+                  <Text style={styles.giftEmoji}>{gift.emoji}</Text>
+                  <Text style={styles.giftPrice}>{gift.coins}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.giftNote}>55% goes straight to the host.</Text>
+          </Card>
+
           <View style={styles.floatingRow} pointerEvents="none">
             {reactions.map((item) => (
               <Text key={item.key} style={styles.floatingEmoji}>
@@ -457,6 +487,21 @@ const styles = StyleSheet.create({
   gamesTitle: { ...typography.h3, color: colors.text },
   gamesBody: { ...typography.small, color: colors.textMuted },
   gamesArrow: { color: colors.textFaint, fontSize: 16 },
+  giftCard: { gap: space.md, backgroundColor: colors.bgElevated },
+  giftRow: { flexDirection: 'row', justifyContent: 'space-between', gap: space.xs },
+  gift: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: space.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderSoft,
+    backgroundColor: colors.surface,
+  },
+  giftEmoji: { fontSize: 20 },
+  giftPrice: { ...typography.tiny, color: colors.gold, textTransform: 'none', letterSpacing: 0 },
+  giftNote: { ...typography.small, color: colors.textFaint },
   reactionBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',

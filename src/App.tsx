@@ -3,6 +3,7 @@ import React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
 import { LobbyScreen } from './screens/LobbyScreen';
+import { MatchScreen } from './screens/MatchScreen';
 import { OnboardingScreen } from './screens/OnboardingScreen';
 import { RoomScreen } from './screens/RoomScreen';
 import { YouScreen } from './screens/YouScreen';
@@ -19,6 +20,7 @@ function Router() {
       {state.route === 'lobby' ? <LobbyScreen /> : null}
       {state.route === 'room' ? <RoomScreen /> : null}
       {state.route === 'you' ? <YouScreen /> : null}
+      {state.route === 'match' ? <MatchScreen /> : null}
     </View>
   );
 }

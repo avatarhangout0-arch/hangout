@@ -3,8 +3,9 @@
 Avatar-only voice hangouts: live audio rooms, casual micro-games and 1-on-1 voice calls. No
 selfies, no real names, no follower counts.
 
-Built with Expo (React Native + TypeScript). Domain rules live in plain TypeScript under
-`src/domain/` so they can be unit-tested on Node without a device.
+Built with Expo (React Native + TypeScript, SDK 58). Every product rule lives in plain TypeScript
+under `src/domain/` so it can be unit-tested on Node without a device; screens only render state and
+dispatch actions.
 
 ## Run
 
@@ -13,22 +14,65 @@ npm install
 npm start          # Expo dev server (scan with Expo Go)
 npm run web        # browser preview
 npm run typecheck  # tsc --noEmit
-npm test           # vitest, domain + state tests
+npm test           # vitest, domain + state tests (122 tests)
 ```
 
-## Phase plan
+## What is shipped
 
 | Phase | Scope | Status |
 | --- | --- | --- |
-| 1 | Foundation, design system, avatar-only onboarding, 5s voice check, lobby, room detail | shipped |
-| 2 | Live rooms: mic seats, hand-raise queue, reactions, voice engine adapter | next |
-| 3 | In-call micro-games: trivia, two truths, charades | planned |
-| 4 | Progressive trust unlock + safety (toxicity, face blur) | planned |
-| 5 | Monetisation: coins, gifting, host payouts, cosmetics, priority match | planned |
+| 1 | Foundation, design system, avatar-only onboarding, 5s voice check, lobby | shipped |
+| 2 | Live rooms: mic seats, hand-raise queue, reactions, voice engine adapter | shipped |
+| 3 | In-call micro-games: trivia, two truths, 60s voice charades | shipped |
+| 4 | Progressive trust unlock + safety (toxicity scoring, face blur) | shipped |
+| 5 | Monetisation: coins, gifts with host payouts, cosmetics, priority 1-on-1 match | shipped |
 
-## Notes on the voice check
+## Product rules that are enforced in code
 
-`src/domain/voiceCheck.ts` implements the full analysis: voiced-ratio coverage, human pitch band,
-pitch variance (rejects flat synthetic tones) and a register estimate. The app currently feeds it a
-simulated five-second capture because this build has no audio device; swapping in a real recorder
-only means passing real metered frames into `analyseVoiceSamples`.
+- **No selfies, no real names.** Onboarding only has avatar + aura + display name. Names reject
+  `@handles`, links and phone numbers so nobody can shortcut the trust unlock at minute zero.
+- **5-second voice verification.** `src/domain/voiceCheck.ts` scores voiced coverage, human pitch
+  band, and pitch variance (a flat synthetic tone fails), then estimates a voice register used for
+  matching. No face, no ID, no stored voice print.
+- **Host-run rooms.** Seat 0 is always the host; listeners raise a hand and are admitted first-come
+  first-served into the next open mic seat.
+- **Progressive trust.** Photos and handles stay blurred until 15 shared voice minutes *and* a
+  mutual agreement. Minutes accrue only from time on a mic together — listening does not count.
+- **Safety.** Face blur is on by default in every live room, transcripts are scored for harassment,
+  threats, doxxing and spam, and two flags mute, three remove.
+- **Free to talk.** Coins buy gifts, cosmetics and a peak-hour priority match pass only. Gifts pay
+  the host 55%, which is what funds the creator loop.
+
+## Architecture
+
+```
+src/
+  domain/        pure rules + seed data, no React
+    avatar.ts       catalogue, display-name policy, profile creation
+    voiceCheck.ts   voice verification analysis + deterministic simulator
+    rooms.ts        room catalogue, lobby filters
+    stage.ts        mic seats, hand-raise queue, admit/mute/leave
+    games/          trivia, two truths, charades engines
+    trust.ts        voice-minute ledger, mutual unlock
+    safety.ts       toxicity scoring, strike escalation, blur policy
+    economy.ts      coin packs, gifts, payouts, cosmetics, priority pass
+    rng.ts          seeded RNG for reproducible decks
+  voice/         VoiceEngine interface + in-memory mock backend
+  state/         single reducer store (onboarding, trust, safety, economy, routing)
+  screens/       Onboarding, Lobby, Room, You (profile/trust/safety), Match
+  ui/            design primitives + game overlay
+tests/           122 vitest specs over the domain and the store
+```
+
+`VoiceEngine` is the seam for real audio. The app runs `MockVoiceEngine`, which records every call a
+LiveKit/Agora SDK would receive. Swapping in a real backend means implementing `connect`,
+`disconnect`, `setRole`, `setMicrophoneEnabled` and `on` — no screen changes.
+
+## Known limits of this build
+
+- Audio is simulated: the voice check is fed a synthetic five-second capture, and rooms use the mock
+  transport. No media server, tokens or API keys are wired.
+- Payments are simulated (coin packs credit instantly); there is no store-kit or Stripe integration.
+- State is in memory and resets when the app restarts; there is no backend or persistence yet.
+- Hosts are seeded, not real people; the host-admit step is simulated after you reach the front of
+  the queue so the flow is demoable on one device.

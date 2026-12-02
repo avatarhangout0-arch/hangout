@@ -2,6 +2,14 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import {
+  COIN_PACKS,
+  COSMETICS,
+  isPriorityActive,
+  PRIORITY_PASS_COINS,
+  priorityMinutesLeft,
+  WELCOME_COINS,
+} from '../domain/economy';
+import {
   applyModeration,
   assessMessage,
   SAFETY_COPY,
@@ -48,10 +56,15 @@ export function YouScreen() {
     simulatePeerAccept,
     toggleSafetySetting,
     clearNotice,
+    purchaseCoins,
+    purchaseCosmetic,
+    purchasePriorityPass,
   } = useApp();
 
   const profile = state.profile;
   const [modResult, setModResult] = useState<ModerationResult | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const passActive = isPriorityActive(state.economy, now);
   const [strikes, setStrikes] = useState(0);
   const [modMessage, setModMessage] = useState<string | null>(null);
 
@@ -86,7 +99,7 @@ export function YouScreen() {
                 {REGISTER_LABEL[profile?.voiceProfile ?? 'mid']} · no photo on file
               </BodyText>
               <View style={styles.chipRow}>
-                <Badge label={`${state.profile?.coins ?? 0} coins`} tone="gold" />
+                <Badge label={`${state.economy.coins} coins`} tone="gold" />
                 <Badge label="5s check passed" />
               </View>
             </View>
@@ -99,6 +112,98 @@ export function YouScreen() {
               </View>
             </Pressable>
           ) : null}
+
+          <View style={styles.sectionHeader}>
+            <SectionLabel>Wallet</SectionLabel>
+          </View>
+
+          <Card style={styles.walletCard}>
+            <View style={styles.walletTop}>
+              <View>
+                <Text style={styles.walletBalance}>{state.economy.coins.toLocaleString()}</Text>
+                <Text style={styles.walletLabel}>coins · {WELCOME_COINS} free at signup</Text>
+              </View>
+              <Badge
+                label={passActive ? `${priorityMinutesLeft(state.economy, now)} min priority` : 'no priority pass'}
+                tone={passActive ? 'gold' : 'muted'}
+              />
+            </View>
+
+            <BodyText style={styles.sectionLede}>
+              Talking, listening and games are free. Coins are only for gifts, cosmetics and
+              skipping the peak-hour queue.
+            </BodyText>
+
+            <View style={styles.packRow}>
+              {COIN_PACKS.map((pack) => (
+                <Pressable
+                  key={pack.id}
+                  onPress={() => purchaseCoins(pack.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Buy ${pack.coins + pack.bonusCoins} coins for $${pack.priceUsd}`}
+                  style={styles.pack}
+                >
+                  <Text style={styles.packCoins}>{pack.coins + pack.bonusCoins}</Text>
+                  <Text style={styles.packPrice}>${pack.priceUsd.toFixed(2)}</Text>
+                  {pack.bonusCoins > 0 ? (
+                    <Text style={styles.packBonus}>+{pack.bonusCoins} bonus</Text>
+                  ) : (
+                    <Text style={styles.packBonus}>{pack.tagline}</Text>
+                  )}
+                </Pressable>
+              ))}
+            </View>
+
+            <View style={styles.walletMetaRow}>
+              <Text style={styles.walletMeta}>Host payouts: {state.economy.hostEarnings} coins</Text>
+              <Text style={styles.walletMeta}>Spent: {state.economy.spent}</Text>
+            </View>
+
+            {passActive ? (
+              <Text style={styles.walletMeta}>
+                Priority match active · {priorityMinutesLeft(state.economy, now)} min left
+              </Text>
+            ) : (
+              <Pressable
+                onPress={() => {
+                  purchasePriorityPass();
+                  setNow(Date.now());
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Buy a priority pass for ${PRIORITY_PASS_COINS} coins`}
+              >
+                <Text style={styles.walletLink}>Buy a 30-minute priority pass · {PRIORITY_PASS_COINS} coins</Text>
+              </Pressable>
+            )}
+          </Card>
+
+          <Card style={styles.storeCard}>
+            <SectionLabel>Cosmetics</SectionLabel>
+            {COSMETICS.map((cosmetic) => {
+              const owned = state.economy.ownedCosmetics.includes(cosmetic.id);
+              return (
+                <View key={cosmetic.id} style={styles.cosmeticRow}>
+                  <Text style={styles.cosmeticPreview}>{cosmetic.preview}</Text>
+                  <View style={styles.cosmeticCopy}>
+                    <Text style={styles.cosmeticName}>{cosmetic.name}</Text>
+                    <Text style={styles.cosmeticDetail}>{cosmetic.detail}</Text>
+                  </View>
+                  {owned ? (
+                    <Badge label="owned" tone="live" />
+                  ) : (
+                    <Pressable
+                      onPress={() => purchaseCosmetic(cosmetic.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Buy ${cosmetic.name} for ${cosmetic.price} coins`}
+                      style={styles.cosmeticButton}
+                    >
+                      <Text style={styles.cosmeticPrice}>{cosmetic.price} 🪙</Text>
+                    </Pressable>
+                  )}
+                </View>
+              );
+            })}
+          </Card>
 
           <View style={styles.sectionHeader}>
             <SectionLabel>Progressive trust</SectionLabel>
@@ -302,6 +407,42 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
   },
   lockedLabel: { ...typography.small, color: colors.textFaint },
+  walletCard: { gap: space.md, backgroundColor: colors.bgElevated },
+  walletTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  walletBalance: { ...typography.display, color: colors.gold },
+  walletLabel: { ...typography.small, color: colors.textFaint },
+  packRow: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
+  pack: {
+    flexGrow: 1,
+    minWidth: '22%',
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: space.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  packCoins: { ...typography.h3, color: colors.text },
+  packPrice: { ...typography.small, color: colors.gold },
+  packBonus: { ...typography.tiny, color: colors.textFaint, textTransform: 'none', letterSpacing: 0 },
+  walletMetaRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  walletMeta: { ...typography.tiny, color: colors.textFaint, textTransform: 'none', letterSpacing: 0 },
+  walletLink: { ...typography.small, color: colors.primary },
+  storeCard: { gap: space.md },
+  cosmeticRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  cosmeticPreview: { fontSize: 22 },
+  cosmeticCopy: { flex: 1, gap: 1 },
+  cosmeticName: { ...typography.h3, color: colors.text },
+  cosmeticDetail: { ...typography.small, color: colors.textFaint },
+  cosmeticButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  cosmeticPrice: { ...typography.small, color: colors.text },
   safetyCard: { gap: space.md },
   safetyRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   safetyCopy: { flex: 1, gap: 1 },

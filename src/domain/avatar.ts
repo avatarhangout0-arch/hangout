@@ -109,6 +109,5 @@ export function createProfile(input: {
     themeId: getTheme(input.themeId).id,
     voiceProfile: input.voiceProfile,
     verifiedAt: input.verifiedAt,
-    coins: 0,
   };
 }

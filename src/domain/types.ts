@@ -27,7 +27,6 @@ export interface Profile {
   voiceProfile: VoiceProfile;
   /** Epoch ms when the 5-second voice check passed. */
   verifiedAt: number;
-  coins: number;
 }
 
 export interface RoomHost {
