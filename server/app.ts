@@ -31,7 +31,7 @@ import {
   toggleMic,
   type StageState,
 } from '../src/domain/stage';
-import { DEV_SECRET, bearerToken, signSession, verifySession, type Role } from './auth';
+import { bearerToken, resolveSecret, signSession, verifySession, type Role } from './auth';
 import {
   isLiveKitConfigured,
   liveKitConfigFromEnv,
@@ -186,7 +186,7 @@ function num(value: unknown, fallback = 0): number {
 }
 
 export async function startServer(options: ServerOptions = {}): Promise<HangoutServer> {
-  const secret = options.secret ?? process.env.SESSION_SECRET ?? DEV_SECRET;
+  const secret = resolveSecret(options.secret);
   const now = options.now ?? (() => Date.now());
   const store = new MemoryStore();
   const moderatorIds = new Set(options.moderatorIds ?? []);
@@ -238,13 +238,26 @@ export async function startServer(options: ServerOptions = {}): Promise<HangoutS
     broadcast(roomId, { type: 'room-state', state: snapshot(roomId) });
   }
 
-  function applyStage(roomId: string, userId: string, action: (state: StageState) => { state: StageState; ok: boolean; message?: string }) {
+  type StageAction = (state: StageState) => { state: StageState; ok: boolean; message?: string };
+
+  /**
+   * Applies a stage action and broadcasts the new state. Messages are NOT
+   * broadcast here: queue positions and rejections belong to one socket, so
+   * callers send those with `replyTo` and reserve `broadcast` for room-wide news.
+   */
+  function applyStage(roomId: string, action: StageAction) {
     const current = store.rooms.get(roomId);
-    if (!current) return;
+    if (!current) return null;
     const result = action(current);
-    store.rooms.set(roomId, result.state);
-    pushRoom(roomId);
-    if (result.message) broadcast(roomId, { type: 'notice', message: result.message });
+    if (result.ok) {
+      store.rooms.set(roomId, result.state);
+      pushRoom(roomId);
+    }
+    return result;
+  }
+
+  function replyTo(socket: WebSocket, result: { message?: string } | null): void {
+    if (result?.message) socket.send(JSON.stringify({ type: 'notice', message: result.message }));
   }
 
   function gift(sender: UserRecord, roomId: string, giftId: string, hostId: string): { ok: boolean; message: string } {
@@ -523,10 +536,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HangoutS
 
         switch (message.type) {
           case 'raise-hand':
-            applyStage(roomId, user.id, (state) => raiseHand(state, user.id));
+            replyTo(ws, applyStage(roomId, (state) => raiseHand(state, user.id)));
             break;
           case 'lower-hand':
-            applyStage(roomId, user.id, (state) => lowerHand(state, user.id));
+            replyTo(ws, applyStage(roomId, (state) => lowerHand(state, user.id)));
             break;
           case 'admit': {
             const state = store.rooms.get(roomId);
@@ -535,14 +548,20 @@ export async function startServer(options: ServerOptions = {}): Promise<HangoutS
               ws.send(JSON.stringify({ type: 'notice', message: 'Only the host can admit speakers.' }));
               break;
             }
-            applyStage(roomId, user.id, (current) => admitNext(current));
+            const result = applyStage(roomId, (current) => admitNext(current));
+            // Who got the mic is room news; a failure is for the host only.
+            if (result?.ok && result.message) {
+              broadcast(roomId, { type: 'notice', message: result.message });
+            } else {
+              replyTo(ws, result);
+            }
             break;
           }
           case 'leave-stage':
-            applyStage(roomId, user.id, (state) => leaveStage(state, user.id));
+            replyTo(ws, applyStage(roomId, (state) => leaveStage(state, user.id)));
             break;
           case 'toggle-mic':
-            applyStage(roomId, user.id, (state) => toggleMic(state, user.id));
+            replyTo(ws, applyStage(roomId, (state) => toggleMic(state, user.id)));
             break;
           case 'reaction':
             broadcast(roomId, { type: 'reaction', userId: user.id, emoji: str(message.emoji, '👏').slice(0, 4) });

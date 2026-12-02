@@ -7,7 +7,7 @@ This file is the honest ledger. If something was not checked, it says so.
 | Check | Command / method | Result |
 | --- | --- | --- |
 | Type safety | `npx tsc --noEmit` (strict, tests included) | clean after every phase |
-| Domain + store + server behaviour | `npx vitest run` | **237/237 passing** |
+| Domain + store + server behaviour | `npx vitest run` | **241/241 passing** |
 | Server boots | `npm run server`, `GET /rooms` on port 8787 | HTTP 200 with ranked room JSON |
 | Server auth | `POST /auth/session` then `GET /me` | 201 then 200 with wallet; unauthenticated → 401 |
 | Realtime rooms | real WebSocket clients in `tests/server.test.ts` | join, hand raise, moderator admit, disconnect cleanup broadcast to a second client |
@@ -57,7 +57,8 @@ This file is the honest ledger. If something was not checked, it says so.
 - The server keeps everything in memory: users, rooms, reports, receipts and the payout ledger are
   lost on restart. There is no database, no horizontal scaling and no shared cache.
 - Sessions are 12-hour signed JWTs with no refresh, revocation list or device management. Anyone who
-  extracts a token can use it until it expires.
+  extracts a token can use it until it expires. The server now refuses to start in production
+  without `SESSION_SECRET`, but rotation is manual (restart invalidates every session).
 - There is no HTTP rate limiting or request throttling; only the trust daily cap and the gift burst
   limiter exist (client-side and in the WS gift path).
 - Moderation is a local regex scorer plus strike escalation. No hosted model, no human review UI

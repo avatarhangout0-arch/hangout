@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   bearerToken,
   DEV_SECRET,
+  resolveSecret,
   signSession,
   TOKEN_TTL_SECONDS,
   verifySession,
@@ -39,6 +40,26 @@ describe('session tokens', () => {
 
   it('refuses weak secrets', () => {
     expect(() => signSession({ sub: 'u', role: 'user' }, 'short', now)).toThrow(/at least/i);
+  });
+
+  it('fails closed in production instead of using the dev secret', () => {
+    expect(() => resolveSecret(undefined, { NODE_ENV: 'production' } as unknown as NodeJS.ProcessEnv)).toThrow(
+      /SESSION_SECRET is required/i,
+    );
+    expect(
+      resolveSecret(undefined, {
+        NODE_ENV: 'production',
+        SESSION_SECRET: 'a-real-production-secret',
+      } as unknown as NodeJS.ProcessEnv),
+    ).toBe('a-real-production-secret');
+    expect(() =>
+      resolveSecret('short', { NODE_ENV: 'production' } as unknown as NodeJS.ProcessEnv),
+    ).toThrow(/at least/i);
+  });
+
+  it('falls back to the dev secret outside production', () => {
+    expect(resolveSecret(undefined, { NODE_ENV: 'development' } as unknown as NodeJS.ProcessEnv)).toBe(DEV_SECRET);
+    expect(resolveSecret('explicit-secret-1234', {} as unknown as NodeJS.ProcessEnv)).toBe('explicit-secret-1234');
   });
 
   it('parses only bearer headers', () => {

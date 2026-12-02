@@ -15,7 +15,7 @@ npm start          # Expo dev server (scan with Expo Go)
 npm run web        # browser preview
 npm run server     # HTTP + WebSocket backend on :8787
 npm run typecheck  # tsc --noEmit
-npm test           # vitest: domain, state, server, client (237 tests)
+npm test           # vitest: domain, state, server, client (241 tests)
 npm run ci         # typecheck + tests, same as CI
 ```
 
@@ -67,7 +67,7 @@ src/
   screens/       Onboarding, Lobby, Room, You (profile/trust/safety), Match
   ui/            design primitives + game overlay
 server/          HTTP + WebSocket backend, sessions, LiveKit tokens, ledger
-tests/           237 vitest specs over domain, store, server and client
+tests/           241 vitest specs over domain, store, server and client
 ```
 
 `VoiceEngine` is the seam for real audio. The app runs `MockVoiceEngine`, which records every call a

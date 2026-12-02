@@ -233,6 +233,35 @@ describe('realtime room', () => {
     modSocket.close();
   });
 
+  it('keeps queue-position messages private to the person who raised a hand', async () => {
+    const raiser = await session('Raiser');
+    const quiet = await session('Quiet');
+
+    const quietSocket = connect('room-late-night-immigrant', quiet);
+    await opened(quietSocket);
+    await nextMessage(quietSocket, (message) => message.type === 'room-state');
+
+    const raiserSocket = connect('room-late-night-immigrant', raiser);
+    await opened(raiserSocket);
+    await nextMessage(raiserSocket, (message) => message.type === 'room-state');
+
+    raiserSocket.send(JSON.stringify({ type: 'raise-hand' }));
+    const ownNotice = await nextMessage(
+      raiserSocket,
+      (message) => message.type === 'notice' && /in line/i.test(message.message),
+    );
+    expect(ownNotice.message).toMatch(/in line/i);
+
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const leaked = (buffers.get(quietSocket) ?? []).filter(
+      (message) => message.type === 'notice' && /in line/i.test(message.message),
+    );
+    expect(leaked).toHaveLength(0);
+
+    raiserSocket.close();
+    quietSocket.close();
+  });
+
   it('drops a leaving participant from seats and audience', async () => {
     const who = await session('Omar');
     const ws = connect('room-late-night-immigrant', who);

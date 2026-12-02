@@ -72,7 +72,21 @@ export class HangoutApi {
 
     const response = await this.fetchImpl(`${this.baseUrl}${path}`, { ...init, headers });
     const text = await response.text();
-    const body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+
+    // Proxies and captive portals return HTML; that must surface as an ApiError,
+    // not as a JSON SyntaxError that looks like an app crash.
+    let body: Record<string, unknown> = {};
+    if (text) {
+      try {
+        body = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        throw new ApiError(
+          response.status,
+          'unparsable-body',
+          `Unexpected response from the server (${response.status}).`,
+        );
+      }
+    }
 
     if (!response.ok) {
       throw new ApiError(response.status, String(body.error ?? 'error'), String(body.message ?? response.statusText));

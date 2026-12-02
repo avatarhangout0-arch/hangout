@@ -47,6 +47,22 @@ export function verifySession(token: string, secret: string): SessionClaims | nu
   }
 }
 
+/**
+ * Fails closed: a production process without a configured secret refuses to
+ * start instead of signing sessions with the public development constant.
+ */
+export function resolveSecret(explicit?: string, env: NodeJS.ProcessEnv = process.env): string {
+  const secret = explicit ?? env.SESSION_SECRET;
+  if (secret) {
+    assertSecret(secret);
+    return secret;
+  }
+  if (env.NODE_ENV === 'production') {
+    throw new Error('SESSION_SECRET is required in production.');
+  }
+  return DEV_SECRET;
+}
+
 /** `Authorization: Bearer <token>` only; query tokens are limited to WebSocket upgrades. */
 export function bearerToken(header: string | undefined): string | null {
   if (!header) return null;

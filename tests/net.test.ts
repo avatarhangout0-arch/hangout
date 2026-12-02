@@ -52,6 +52,17 @@ describe('HangoutApi', () => {
     await expect(api.accrueTrust('guest-ada', 5)).rejects.toBeInstanceOf(ApiError);
   });
 
+  it('turns an unreadable body into an ApiError instead of a JSON crash', async () => {
+    const { impl } = fakeFetch([{ status: 502, raw: '<html>bad gateway</html>' }]);
+    const api = new HangoutApi({ baseUrl: 'http://x', fetchImpl: impl });
+
+    await expect(api.me()).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 502,
+      code: 'unparsable-body',
+    });
+  });
+
   it('builds room queries only from provided values', async () => {
     const { impl, calls } = fakeFetch([{ body: { rooms: [] } }]);
     const api = new HangoutApi({ baseUrl: 'http://x', fetchImpl: impl });

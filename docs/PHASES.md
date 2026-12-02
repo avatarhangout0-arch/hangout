@@ -176,12 +176,29 @@ Bug caught by tests: the WebSocket broadcast compared `readyState` to an instanc
 does not define, so no state was ever sent; fixed by comparing to `WebSocket.OPEN`. Also fixed
 `jsonwebtoken` rejecting a session sign that passed both `subject` and a payload `sub`.
 
+## Post-phase fixes
+
+Four defects found after phase 7 in a follow-up audit, each fixed with a regression test
+(commit "Fix three post-audit defects"):
+
+- **Private queue messages were broadcast room-wide.** `applyStage` sent every stage message to all
+  listeners, so "You are #2 in line" and rejection reasons leaked to the room. Messages are now sent
+  only to the acting socket; only "X is on the mic" is broadcast.
+- **Production could start with the public dev session secret.** `resolveSecret` now refuses to boot
+  with `NODE_ENV=production` unless `SESSION_SECRET` is set (and long enough).
+- **The API client crashed on non-JSON error bodies.** A proxy returning HTML threw a raw
+  `SyntaxError`; it now surfaces as `ApiError('unparsable-body')`.
+- Test corrections (not product bugs): two-truths admission room/queue assumptions and the expired
+  token clock.
+
+Tests: 237 → **241**.
+
 ## Verification summary
 
 | Check | Result | Notes |
 | --- | --- | --- |
 | `tsc --noEmit` | clean after every phase | strict mode, tests included |
-| `vitest run` | 237/237 passing | see [TESTING.md](./TESTING.md) |
+| `vitest run` | 241/241 passing | see [TESTING.md](./TESTING.md) |
 | Metro web bundle | HTTP 200 after every phase | 2.4 MB dev bundle; not a production build |
 | Dev server | HTTP 200 on port 3000 | Expo web preview shown in the Browser panel |
 | Server boots | `npm run server` then `GET /rooms` | HTTP 200 with ranked rooms |
