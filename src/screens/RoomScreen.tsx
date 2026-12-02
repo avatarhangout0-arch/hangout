@@ -16,6 +16,7 @@ import {
 } from '../domain/stage';
 import { useApp } from '../state/store';
 import { colors, radius, space, typography } from '../theme/tokens';
+import { GameOverlay } from '../ui/GameOverlay';
 import { Badge, BodyText, Card, GradientOrb, PrimaryButton, Screen, SectionLabel } from '../ui/primitives';
 import { createVoiceEngine, type VoiceEngine } from '../voice/VoiceEngine';
 
@@ -48,6 +49,7 @@ export function RoomScreen() {
   const [toast, setToast] = useState<string | null>(null);
   const [engineStatus, setEngineStatus] = useState<string>('idle');
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
+  const [gamesOpen, setGamesOpen] = useState(false);
 
   const engineRef = useRef<VoiceEngine | null>(null);
   const admitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -281,6 +283,19 @@ export function RoomScreen() {
             </View>
           </Card>
 
+          <Card
+            onPress={() => setGamesOpen(true)}
+            accessibilityLabel="Play an icebreaker game"
+            style={styles.gamesCard}
+          >
+            <Text style={styles.gamesEmoji}>🎲</Text>
+            <View style={styles.gamesCopy}>
+              <Text style={styles.gamesTitle}>Play an icebreaker</Text>
+              <BodyText style={styles.gamesBody}>Trivia, two truths, or 60-second charades.</BodyText>
+            </View>
+            <Text style={styles.gamesArrow}>→</Text>
+          </Card>
+
           <View style={styles.reactionBar}>
             {REACTIONS.map((emoji) => (
               <Pressable
@@ -315,6 +330,8 @@ export function RoomScreen() {
           </BodyText>
         </View>
       </ScrollView>
+
+      <GameOverlay visible={gamesOpen} onClose={() => setGamesOpen(false)} />
     </Screen>
   );
 }
@@ -410,6 +427,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   audienceMoreText: { ...typography.tiny, color: colors.textMuted },
+  gamesCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    borderColor: colors.primarySoft,
+    backgroundColor: colors.surfaceAlt,
+  },
+  gamesEmoji: { fontSize: 24 },
+  gamesCopy: { flex: 1, gap: 2 },
+  gamesTitle: { ...typography.h3, color: colors.text },
+  gamesBody: { ...typography.small, color: colors.textMuted },
+  gamesArrow: { color: colors.textFaint, fontSize: 16 },
   reactionBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
