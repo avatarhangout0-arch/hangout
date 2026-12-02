@@ -18,3 +18,9 @@ ships, update the relevant file here in the same commit.
 - Tests are listed by file in `TESTING.md`; if a spec file is added, add its row and update the
   totals there and in `PHASES.md`.
 - Suggestions are ranked in `ROADMAP.md`; move items to `PHASES.md` when they ship.
+
+## Handover
+
+- [SETUP-REQUIRED.md](./SETUP-REQUIRED.md) — the seven things that need your accounts, credentials or
+  devices, with exact steps, verification and common failures: LiveKit audio, in-app purchases, host
+  payouts, push notifications, hosted moderation, durable database, and device/visual/accessibility QA.
