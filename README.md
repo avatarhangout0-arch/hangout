@@ -82,9 +82,10 @@ they describe.
 | Document | Contents |
 | --- | --- |
 | [docs/PHASES.md](./docs/PHASES.md) | Every phase: scope, files, tests, commit hash, verification gate |
-| [docs/TESTING.md](./docs/TESTING.md) | Test inventory (10 files, 122 specs), what each proves, and untested areas |
+| [docs/TESTING.md](./docs/TESTING.md) | Test inventory (20 files, 241 specs), what each proves, and untested areas |
 | [docs/LIMITATIONS.md](./docs/LIMITATIONS.md) | Verified vs **not verified**, functional limits, launch blockers |
 | [docs/ROADMAP.md](./docs/ROADMAP.md) | Prioritised improvements (P0 ship blockers → P3 craft) |
+| [docs/SETUP-REQUIRED.md](./docs/SETUP-REQUIRED.md) | The seven external dependencies you must supply: audio, purchases, payouts, push, moderation, database, device QA |
 
 ## Known limits (summary)
 
