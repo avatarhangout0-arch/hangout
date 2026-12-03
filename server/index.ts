@@ -32,10 +32,12 @@ function loadDotEnv(file = '.env'): void {
 loadDotEnv();
 
 const port = Number(process.env.PORT ?? 8787);
+// Loopback unless HOST is set; phones on the same Wi-Fi need HOST=0.0.0.0.
+const host = process.env.HOST ?? '127.0.0.1';
 
-startServer({ port })
+startServer({ port, host })
   .then((server) => {
-    console.log(`Hangout server listening on http://127.0.0.1:${server.port} (PORT=${port})`);
+    console.log(`Hangout server listening on http://${host}:${server.port} (PORT=${port})`);
     const shutdown = () => {
       void server.close().then(() => process.exit(0));
     };

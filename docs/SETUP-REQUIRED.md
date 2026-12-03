@@ -23,7 +23,9 @@ What remains needs your account or hardware:
 2. **Fill `.env`** (git-ignored): `cp .env.example .env`, then set `SESSION_SECRET` (32+ random
    characters), `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `EXPO_PUBLIC_LIVEKIT=1`.
    Set `EXPO_PUBLIC_API_URL` to your computer's LAN address, e.g. `http://192.168.1.10:8787` — on a
-   phone `localhost` points at the phone, not your machine.
+   phone `localhost` points at the phone, not your machine. Keep `HOST=0.0.0.0` (already in
+   `.env.example`) or the server only listens on loopback and the phone cannot connect; allow port
+   8787 through your firewall if the phone still times out.
 3. **Start the server:** `npm run server` (it now reads `.env`). Confirm the token path returns real
    credentials before touching the app:
    `curl -X POST http://127.0.0.1:8787/voice/token -H "authorization: Bearer <session-token>" -H 'content-type: application/json' -d '{"roomId":"room-late-night-immigrant","canPublish":true}'`

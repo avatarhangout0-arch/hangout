@@ -76,6 +76,8 @@ export interface PurchaseVerification {
 export interface ServerOptions {
   /** 0 (default) binds a free port, which is what tests want. */
   port?: number;
+  /** Interface to bind. Loopback by default so tests and dev stay private. */
+  host?: string;
   secret?: string;
   now?: () => number;
   livekit?: LiveKitConfig | null;
@@ -602,7 +604,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HangoutS
   });
 
   await new Promise<void>((resolve) => {
-    server.listen(options.port ?? 0, '127.0.0.1', () => resolve());
+    server.listen(options.port ?? 0, options.host ?? '127.0.0.1', () => resolve());
   });
 
   const address = server.address();
