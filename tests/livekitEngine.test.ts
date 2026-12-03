@@ -32,6 +32,16 @@ function fakeRoom() {
   return room;
 }
 
+function fakeRoomWithoutPermissions() {
+  const room = fakeRoom();
+  return {
+    connect: room.connect,
+    disconnect: room.disconnect,
+    on: room.on,
+    localParticipant: { setMicrophoneEnabled: room.localParticipant.setMicrophoneEnabled },
+  };
+}
+
 const tokenFetcher: TokenFetcher = async () => ({ url: 'wss://livekit.test', token: 'jwt-token' });
 
 describe('LiveKitVoiceEngine', () => {
@@ -88,6 +98,30 @@ describe('LiveKitVoiceEngine', () => {
       { type: 'role-changed', role: 'speaker', canPublish: true },
     ]);
     expect(engine.isMuted()).toBe(false);
+  });
+
+  it('rejoins with a fresh token when the SDK cannot change permissions', async () => {
+    const rooms: ReturnType<typeof fakeRoomWithoutPermissions>[] = [];
+    const fetcher = vi.fn(async () => ({ url: 'wss://livekit.test', token: 'fresh-token' }));
+    const engine = new LiveKitVoiceEngine(
+      {
+        createRoom: () => {
+          const room = fakeRoomWithoutPermissions();
+          rooms.push(room);
+          return room;
+        },
+      },
+      fetcher,
+    );
+
+    await engine.connect({ roomId: 'r', participantId: 'u', role: 'listener' });
+    await engine.setRole('speaker');
+
+    expect(rooms).toHaveLength(2);
+    expect(rooms[0].disconnect).toHaveBeenCalled();
+    expect(rooms[1].connect).toHaveBeenCalledWith('wss://livekit.test', 'fresh-token');
+    expect(fetcher).toHaveBeenLastCalledWith({ roomId: 'r', identity: 'u', canPublish: true });
+    expect(engine.status).toBe('connected');
   });
 
   it('reports a token failure instead of hanging', async () => {

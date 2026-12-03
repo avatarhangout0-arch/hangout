@@ -12,6 +12,7 @@ Branch: `freebuff/3212286ae4764d82ef89f789` → `main` on `avatarhangout0-arch/h
 | 5 | `7a8aff6` | Economy, gifts, cosmetics, priority match | 20 | 122 |
 | 6 | `bf1b384` | Persistence, age gate, reports/blocks, ranked discovery | 71 | 193 |
 | 7 | `8ce450c` | Backend, realtime, LiveKit tokens, API client, CI | 44 | 237 |
+| 8 | *(this commit)* | LiveKit transport installed and wired behind an env flag | 8 | 249 |
 
 Each phase closed with the same gate, run before the commit:
 
@@ -193,12 +194,41 @@ Four defects found after phase 7 in a follow-up audit, each fixed with a regress
 
 Tests: 237 → **241**.
 
+## Phase 8 — LiveKit transport wired
+
+**Code complete, not verified against a real LiveKit server.**
+
+- Installed `@livekit/react-native` 3.2.0, `livekit-client` 2.26.2,
+  `@livekit/react-native-webrtc` 150.2.0, `@livekit/react-native-expo-plugin` 1.2.0 and
+  `@config-plugins/react-native-webrtc`; both config plugins registered in `app.json` with
+  `audioType: "communication"`.
+- `src/voice/livekitRuntime.native.ts`: real connector — `registerGlobals()`, a `Room` with adaptive
+  stream/dynacast, and `AudioSession.startAudioSession()` around connect/disconnect.
+- `src/voice/livekitRuntime.ts`: web/Node fallback returning `null`, so the web bundle and the test
+  suite never load native WebRTC (verified: production export unchanged at 699 KB).
+- `src/voice/runtime.ts`: the switch. LiveKit only when `EXPO_PUBLIC_LIVEKIT=1`, a native connector
+  exists and `EXPO_PUBLIC_API_URL` is set; otherwise the mock engine with a stated reason.
+- Token fetch: one anonymous session per engine (failed attempts retried, not cached), then
+  `POST /voice/token`; a server `mode: "mock"` becomes a visible error instead of silence.
+- `LiveKitVoiceEngine`: role promotion mints a **new token and rejoins** when the SDK cannot change
+  permissions (LiveKit bakes publish rights into the token); role and mic calls are serialised so the
+  mic opens after the rejoin, not during it; mic failures (permission denied, no hardware) emit an
+  error event instead of rejecting.
+- Server reads `.env` (dependency-free loader, real environment wins); `.env.example` documents every
+  key; `.env` is git-ignored.
+
+Tests added (9): `voiceRuntime` 8 (flag/connector/URL gating, token fetch, single session, server
+mock reason, retry after failure) and the reconnect-on-promotion case.
+
+Not verified here: connecting to a real LiveKit server, audible audio, a native build, two devices.
+Those need your project keys and hardware — see [SETUP-REQUIRED.md](./SETUP-REQUIRED.md#1-real-audio-livekit).
+
 ## Verification summary
 
 | Check | Result | Notes |
 | --- | --- | --- |
 | `tsc --noEmit` | clean after every phase | strict mode, tests included |
-| `vitest run` | 241/241 passing | see [TESTING.md](./TESTING.md) |
+| `vitest run` | 249/249 passing | see [TESTING.md](./TESTING.md) |
 | Metro web bundle | HTTP 200 after every phase | 2.4 MB dev bundle; not a production build |
 | Dev server | HTTP 200 on port 3000 | Expo web preview shown in the Browser panel |
 | Server boots | `npm run server` then `GET /rooms` | HTTP 200 with ranked rooms |

@@ -11,39 +11,39 @@ what makes the product real; money and safety need durable data underneath them.
 
 ## 1. Real audio (LiveKit)
 
-**Already built:** `server/livekit.ts` mints scoped room tokens (publish rights decided server-side,
-15-minute TTL) and is tested; `src/voice/LiveKitVoiceEngine.ts` implements the existing `VoiceEngine`
-interface and is tested against a fake room; `src/voice/selectEngine.ts` chooses the engine. Screens
-call `selectVoiceEngine()` with **no arguments** (`src/screens/RoomScreen.tsx:75`,
-`src/screens/MatchScreen.tsx:51`), so the app runs the mock today.
+**Status: code done — waiting on your project and two phones.** The SDK is installed, the native
+connector lives in `src/voice/livekitRuntime.native.ts`, the switch is `src/voice/runtime.ts`, and both
+room screens already create their engine through it. Everything stays on the mock engine until
+`EXPO_PUBLIC_LIVEKIT=1`, so the demo build is unaffected.
 
-**What you need:** a LiveKit Cloud project (free tier: 5,000 participant-minutes/month) or a
-self-hosted LiveKit server; an Apple/Android dev build — `@livekit/react-native` contains native code,
-so **Expo Go cannot run it**.
+What remains needs your account or hardware:
 
-1. Create a project at cloud.livekit.io and copy the `wss://…` URL, API key and API secret.
-2. Put them in the server environment only: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`.
-   Never expose the secret to the app — the app asks the server for a token.
-3. Verify the token endpoint: `POST /livekit/token` with a session token and `{ roomId, role }`
-   returns a JWT whose `video.room` and `canPublish` match the role.
-4. Install the native pieces: `npx expo install @livekit/react-native @livekit/react-native-webrtc livekit-client @livekit/react-native-expo-plugin`,
-   add the Expo plugin to `app.json` (the microphone permission and `NSMicrophoneUsageDescription` are
-   already configured), and rebuild with `npx expo run:ios` / `eas build --profile development`.
-5. Write the connector (~25 lines): call `registerGlobals()`, create a `Room`, `await room.connect(url, token)`,
-   wire `LocalAudioTrack.create`, `room.localParticipant.setMicrophoneEnabled(...)`, and forward
-   `RoomEvent.ParticipantConnected/Disconnected/ActiveSpeakersChanged` into the `VoiceEngine` events
-   the screens already consume.
-6. Pass it in at both call sites:
-   `selectVoiceEngine({ livekit: connector, fetchToken: (roomId, role) => api.livekitToken(roomId, role) })`.
-7. Verify on **two physical devices**: join the same room, hear each other, raise a hand, get admitted,
-   mute/unmute, leave, and reconnect after toggling airplane mode.
-8. Check audio routing: earpiece vs speaker, Bluetooth headset, interruption by a phone call, and the
-   permission-denied path (the room should show a clear message, not silence).
+1. **Create the project.** cloud.livekit.io → New project (free tier ≈ 5,000 participant-minutes/month).
+   Copy the `wss://…` URL, the API key and the API secret from Settings → Keys.
+2. **Fill `.env`** (git-ignored): `cp .env.example .env`, then set `SESSION_SECRET` (32+ random
+   characters), `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `EXPO_PUBLIC_LIVEKIT=1`.
+   Set `EXPO_PUBLIC_API_URL` to your computer's LAN address, e.g. `http://192.168.1.10:8787` — on a
+   phone `localhost` points at the phone, not your machine.
+3. **Start the server:** `npm run server` (it now reads `.env`). Confirm the token path returns real
+   credentials before touching the app:
+   `curl -X POST http://127.0.0.1:8787/voice/token -H "authorization: Bearer <session-token>" -H 'content-type: application/json' -d '{"roomId":"room-late-night-immigrant","canPublish":true}'`
+   must answer `{"mode":"livekit","url":"wss://…","token":"eyJ…"}`. `mode:"mock"` means a key is
+   missing or the server was started before `.env` existed.
+4. **Build a development client** — WebRTC is native, so Expo Go cannot load it:
+   `npx expo run:ios` (Mac + Xcode) or `npx expo run:android` (Android SDK), or
+   `eas build --profile development`. The first run applies both config plugins via prebuild.
+5. **Open the same room on two devices.** Expected: both hear each other; a listener stays silent until
+   admitted; raise hand → host admits → the listener is heard (the app mints a new token and rejoins at
+   that moment, which briefly drops audio).
+6. **Check the audio paths:** earpiece vs speaker, Bluetooth headset, backgrounding the app during a
+   room, an incoming phone call, microphone permission denied, and airplane-mode reconnect.
+7. **If it fails, check in this order:** the token endpoint (step 3) → device logs for
+   `registerGlobals`/WebRTC errors → that `EXPO_PUBLIC_LIVEKIT=1` was inlined (Expo inlines
+   `EXPO_PUBLIC_*` at bundle time, so rebuild after editing `.env`) → phone and server on the same
+   network → the LiveKit dashboard's participant list.
 
-**Common failures:** using the API secret in the app; forgetting `registerGlobals()` (crashes with
-`WebRTC not found`); tokens minted for the wrong room identity; testing in Expo Go.
-
----
+Known gaps in this wiring: no background-audio mode, no audio-device picker, no reconnect backoff, and
+the promotion rejoin drops audio for about a second.
 
 ## 2. Real payments (in-app purchases)
 

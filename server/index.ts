@@ -1,4 +1,35 @@
+import { readFileSync } from 'node:fs';
+
 import { startServer } from './app';
+
+/**
+ * Minimal `.env` reader: no dependency, and real environment variables always
+ * win. Expo loads `.env` itself for `EXPO_PUBLIC_*`; the server needs the same
+ * file for LiveKit keys and the session secret.
+ */
+function loadDotEnv(file = '.env'): void {
+  let contents: string;
+  try {
+    contents = readFileSync(file, 'utf8');
+  } catch {
+    return;
+  }
+
+  for (const line of contents.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const separator = trimmed.indexOf('=');
+    if (separator <= 0) continue;
+    const key = trimmed.slice(0, separator).trim();
+    const value = trimmed
+      .slice(separator + 1)
+      .trim()
+      .replace(/^["']|["']$/g, '');
+    if (process.env[key] === undefined) process.env[key] = value;
+  }
+}
+
+loadDotEnv();
 
 const port = Number(process.env.PORT ?? 8787);
 

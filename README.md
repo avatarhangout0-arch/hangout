@@ -15,7 +15,7 @@ npm start          # Expo dev server (scan with Expo Go)
 npm run web        # browser preview
 npm run server     # HTTP + WebSocket backend on :8787
 npm run typecheck  # tsc --noEmit
-npm test           # vitest: domain, state, server, client (241 tests)
+npm test           # vitest: domain, state, server, client (249 tests)
 npm run ci         # typecheck + tests, same as CI
 ```
 
@@ -67,7 +67,7 @@ src/
   screens/       Onboarding, Lobby, Room, You (profile/trust/safety), Match
   ui/            design primitives + game overlay
 server/          HTTP + WebSocket backend, sessions, LiveKit tokens, ledger
-tests/           241 vitest specs over domain, store, server and client
+tests/           249 vitest specs over domain, store, server and client
 ```
 
 `VoiceEngine` is the seam for real audio. The app runs `MockVoiceEngine`, which records every call a
@@ -82,15 +82,15 @@ they describe.
 | Document | Contents |
 | --- | --- |
 | [docs/PHASES.md](./docs/PHASES.md) | Every phase: scope, files, tests, commit hash, verification gate |
-| [docs/TESTING.md](./docs/TESTING.md) | Test inventory (20 files, 241 specs), what each proves, and untested areas |
+| [docs/TESTING.md](./docs/TESTING.md) | Test inventory (21 files, 249 specs), what each proves, and untested areas |
 | [docs/LIMITATIONS.md](./docs/LIMITATIONS.md) | Verified vs **not verified**, functional limits, launch blockers |
 | [docs/ROADMAP.md](./docs/ROADMAP.md) | Prioritised improvements (P0 ship blockers → P3 craft) |
 | [docs/SETUP-REQUIRED.md](./docs/SETUP-REQUIRED.md) | The seven external dependencies you must supply: audio, purchases, payouts, push, moderation, database, device QA |
 
 ## Known limits (summary)
 
-- Audio still runs the mock engine in the app: the LiveKit token endpoint and adapter exist and are
-  tested, but the LiveKit SDK is not installed and no LiveKit project is configured.
+- Audio still runs the mock engine by default: LiveKit is installed and wired behind
+  `EXPO_PUBLIC_LIVEKIT=1`, but no project credentials exist and no real audio session has been run.
 - Payments are verified by a sandbox verifier; no store billing, receipt signature check or payout
   provider is connected. Coin packs credit instantly.
 - The backend keeps users, rooms, reports and the payout ledger in memory. Restarting the server

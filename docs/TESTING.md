@@ -1,6 +1,6 @@
 # Testing
 
-Runner: **Vitest 3** (Node, no device needed). Suite: **20 files, 241 specs**, all passing.
+Runner: **Vitest 3** (Node, no device needed). Suite: **21 files, 249 specs**, all passing.
 
 ```bash
 npm test            # vitest run
@@ -34,11 +34,12 @@ Node in a few seconds. The server is exercised over real HTTP and real WebSocket
 | `tests/discovery.test.ts` | 11 | Language/community/campus boosts, bounded buzz, time-of-day affinity, ranking order and reasons, Hindi room surfacing, no mutation, tonight picks one per community, campus email domains |
 | `tests/invite.test.ts` | 10 | Scheme and https links, referrer validation, invalid ids throw, bad referrer dropped, parse both shapes, traversal/junk rejection, whitespace, round-trip, invite copy |
 | `tests/serverAuth.test.ts` | 12 | Session sign/verify, tamper and wrong-secret rejection, expiry, weak-secret refusal, bearer parsing, LiveKit token claims (room, publish rights, expiry), wrong-secret rejection, env config |
+| `tests/voiceRuntime.test.ts` | 8 |
 | `tests/server.test.ts` | 20 | 401 without a token, anonymous session + wallet, forged token, ranked rooms, unknown room, seeded stage, mock voice token, WS join/broadcast, hand raise, listener denied vs moderator admit, leaving participant, report + moderator-only queue + review, self/unknown report, purchase idempotency, bad receipt, gift charge + payout ledger, unaffordable gift, trust accrual cap, block user |
 | `tests/net.test.ts` | 8 | Client stores the session token and sends it, `ApiError` carries status/code/message, room query building, gift/report/purchase payloads, token swap, http→ws URL mapping, env base validation |
-| `tests/livekitEngine.test.ts` | 8 | LiveKit adapter connects with a server token, publish rights per role, mic/permission forwarding, token failure surfaces an error, mic control refused before connect, disconnect event, engine selection (mock default, LiveKit when wired) |
+| `tests/livekitEngine.test.ts` | 9 | LiveKit adapter connects with a server token, publish rights per role, mic/permission forwarding, token failure surfaces an error, mic control refused before connect, disconnect event, engine selection (mock default, LiveKit when wired) |
 
-**Total: 241.**
+**Total: 249.**
 
 ## What is deliberately not unit-tested
 

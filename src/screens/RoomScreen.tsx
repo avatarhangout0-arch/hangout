@@ -22,7 +22,7 @@ import { useApp } from '../state/store';
 import { colors, radius, space, typography } from '../theme/tokens';
 import { GameOverlay } from '../ui/GameOverlay';
 import { Badge, BodyText, Card, GradientOrb, PrimaryButton, Screen, SectionLabel } from '../ui/primitives';
-import { selectVoiceEngine } from '../voice/selectEngine';
+import { createVoiceRuntime } from '../voice/runtime';
 import type { VoiceEngine } from '../voice/VoiceEngine';
 
 const REACTIONS = ['👏', '🔥', '💜', '😂', '🎉'];
@@ -72,11 +72,12 @@ export function RoomScreen() {
 
   useEffect(() => {
     if (!room) return;
-    const engine = selectVoiceEngine();
+    const { engine } = createVoiceRuntime({ displayName: self.name });
     engineRef.current = engine;
     const unsubscribe = engine.on((event) => {
       if (event.type === 'connected') setEngineStatus('connected');
       if (event.type === 'disconnected') setEngineStatus('disconnected');
+      if (event.type === 'error') flash(event.message);
     });
     void engine.connect({ roomId: room.id, participantId: self.id, role: 'listener' });
 
@@ -85,7 +86,7 @@ export function RoomScreen() {
       void engine.disconnect('left-room');
       engineRef.current = null;
     };
-  }, [room, self.id]);
+  }, [room, self.id, flash]);
 
   useEffect(
     () => () => {

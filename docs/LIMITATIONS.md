@@ -7,7 +7,8 @@ This file is the honest ledger. If something was not checked, it says so.
 | Check | Command / method | Result |
 | --- | --- | --- |
 | Type safety | `npx tsc --noEmit` (strict, tests included) | clean after every phase |
-| Domain + store + server behaviour | `npx vitest run` | **241/241 passing** |
+| Domain + store + server behaviour | `npx vitest run` | **249/249 passing** |
+| LiveKit wiring | `tsc`, `voiceRuntime` tests, `expo export` | connector compiles, web bundle stays native-free, selection logic tested; never connected to a real server |
 | Server boots | `npm run server`, `GET /rooms` on port 8787 | HTTP 200 with ranked room JSON |
 | Server auth | `POST /auth/session` then `GET /me` | 201 then 200 with wallet; unauthenticated → 401 |
 | Realtime rooms | real WebSocket clients in `tests/server.test.ts` | join, hand raise, moderator admit, disconnect cleanup broadcast to a second client |
@@ -44,9 +45,11 @@ This file is the honest ledger. If something was not checked, it says so.
 ### Audio and identity
 
 - The voice check is fed by `simulateVoiceSamples`; the analysis is real, the capture is not.
-- `selectVoiceEngine()` returns the mock engine by default. `LiveKitVoiceEngine` exists and is tested,
-  but `App.tsx` does not pass a connector, because `livekit-client` / `@livekit/react-native` is not
-  installed and no LiveKit project exists.
+- Role promotion only works on real audio because the engine reconnects with a new token; that path is
+  unit-tested with a fake room, never against LiveKit.
+- LiveKit is installed and wired, but **off unless `EXPO_PUBLIC_LIVEKIT=1`** and the server holds
+  LiveKit credentials. No one has connected to a real LiveKit project, so the first actual audio
+  session is still untested; a native dev build is required (Expo Go cannot load the module).
 - Rooms are seeded with fictional hosts. The host-admit step auto-fires 2.6 seconds after you reach the
   front of the queue on the client; on the server, only the host id or a moderator can admit.
 - Voice minutes accrue at 30 seconds of stage time = 1 minute (client demo compression); the server

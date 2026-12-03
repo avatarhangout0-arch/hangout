@@ -8,7 +8,7 @@ import { useApp } from '../state/store';
 import { colors, radius, space, typography } from '../theme/tokens';
 import { GameOverlay } from '../ui/GameOverlay';
 import { Badge, BodyText, Card, GhostButton, GradientOrb, PrimaryButton, Screen, SectionLabel } from '../ui/primitives';
-import { selectVoiceEngine } from '../voice/selectEngine';
+import { createVoiceRuntime } from '../voice/runtime';
 import type { VoiceEngine } from '../voice/VoiceEngine';
 
 type Phase = 'searching' | 'matched';
@@ -48,7 +48,7 @@ export function MatchScreen() {
 
   useEffect(() => {
     if (phase !== 'matched') return;
-    const engine = selectVoiceEngine();
+    const { engine } = createVoiceRuntime();
     engineRef.current = engine;
     void engine.connect({ roomId: `match-${partner.id}`, participantId: 'me', role: 'speaker' });
     void engine.setMicrophoneEnabled(true);

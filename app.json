@@ -6,6 +6,13 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "hangout",
+    "plugins": [
+      [
+        "@livekit/react-native-expo-plugin",
+        { "android": { "audioType": "communication" } }
+      ],
+      "@config-plugins/react-native-webrtc"
+    ],
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0B0714",
     "ios": {

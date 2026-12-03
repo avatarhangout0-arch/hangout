@@ -37,6 +37,8 @@ export class LiveKitVoiceEngine implements VoiceEngine {
   private room: LiveKitRoomLike | null = null;
   private config: VoiceEngineConfig | null = null;
   private muted = false;
+  /** Serialises role/mic calls: a promotion must finish before the mic opens. */
+  private pending: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly connector: LiveKitConnector,
@@ -101,27 +103,92 @@ export class LiveKitVoiceEngine implements VoiceEngine {
     this.emit({ type: 'disconnected', reason });
   }
 
-  async setRole(role: VoiceRole): Promise<void> {
+  private enqueue(task: () => Promise<void>): Promise<void> {
+    const run = this.pending.then(task, task);
+    this.pending = run.catch(() => undefined);
+    return run;
+  }
+
+  setRole(role: VoiceRole): Promise<void> {
+    return this.enqueue(() => this.applyRole(role));
+  }
+
+  private async applyRole(role: VoiceRole): Promise<void> {
     if (!this.room || !this.config) {
       this.emit({ type: 'error', message: 'Not connected to a room.' });
       return;
     }
+    const previousCanPublish = canPublish(this.config.role);
     this.config = { ...this.config, role };
+    const nextCanPublish = canPublish(role);
 
     if (this.room.localParticipant.setPermissions) {
-      await this.room.localParticipant.setPermissions({ canPublish: canPublish(role), canSubscribe: true });
+      await this.room.localParticipant.setPermissions({ canPublish: nextCanPublish, canSubscribe: true });
+    } else if (previousCanPublish !== nextCanPublish) {
+      // Publish rights are baked into the access token, so a newly admitted
+      // speaker has to rejoin with a fresh one before the mic can open.
+      await this.reconnect(nextCanPublish);
     }
-    this.emit({ type: 'role-changed', role, canPublish: canPublish(role) });
+    this.emit({ type: 'role-changed', role, canPublish: nextCanPublish });
   }
 
-  async setMicrophoneEnabled(enabled: boolean): Promise<void> {
+  setMicrophoneEnabled(enabled: boolean): Promise<void> {
+    return this.enqueue(() => this.applyMicrophone(enabled));
+  }
+
+  private async applyMicrophone(enabled: boolean): Promise<void> {
     if (!this.room) {
       this.emit({ type: 'error', message: 'Not connected to a room.' });
       return;
     }
-    this.muted = !enabled;
-    await this.room.localParticipant.setMicrophoneEnabled(enabled);
-    this.emit({ type: 'mic-changed', enabled });
+    try {
+      await this.room.localParticipant.setMicrophoneEnabled(enabled);
+      this.muted = !enabled;
+      this.emit({ type: 'mic-changed', enabled });
+    } catch (error) {
+      // Permission denial and missing hardware reject here; a toast beats an
+      // unhandled rejection in the screen.
+      this.emit({ type: 'error', message: error instanceof Error ? error.message : 'Microphone unavailable.' });
+    }
+  }
+
+  private async reconnect(canPublishNow: boolean): Promise<void> {
+    const config = this.config;
+    if (!config) return;
+    const wasMicOn = !this.muted;
+
+    try {
+      if (this.room) {
+        try {
+          await this.room.disconnect();
+        } catch {
+          // Already gone.
+        }
+      }
+      const credentials = await this.fetchToken({
+        roomId: config.roomId,
+        identity: config.participantId,
+        canPublish: canPublishNow,
+      });
+      const room = this.connector.createRoom();
+      room.on('disconnected', () => {
+        this.status = 'disconnected';
+        this.emit({ type: 'disconnected', reason: 'room-closed' });
+      });
+      await room.connect(credentials.url, credentials.token);
+      this.room = room;
+      this.status = 'connected';
+      if (wasMicOn && canPublishNow) {
+        await room.localParticipant.setMicrophoneEnabled(true);
+      }
+    } catch (error) {
+      this.room = null;
+      this.status = 'idle';
+      this.emit({
+        type: 'error',
+        message: error instanceof Error ? error.message : 'Could not rejoin the room.',
+      });
+    }
   }
 
   simulateSpeech(level: number): void {
