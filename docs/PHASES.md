@@ -12,7 +12,7 @@ Branch: `freebuff/3212286ae4764d82ef89f789` → `main` on `avatarhangout0-arch/h
 | 5 | `7a8aff6` | Economy, gifts, cosmetics, priority match | 20 | 122 |
 | 6 | `bf1b384` | Persistence, age gate, reports/blocks, ranked discovery | 71 | 193 |
 | 7 | `8ce450c` | Backend, realtime, LiveKit tokens, API client, CI | 44 | 237 |
-| 8 | *(this commit)* | LiveKit transport installed and wired behind an env flag | 8 | 249 |
+| 8 | `c3568c5` | LiveKit transport installed and wired behind an env flag | 8 | 249 |
 
 Each phase closed with the same gate, run before the commit:
 
